@@ -196,3 +196,40 @@ describe("PWA Assets & Reduced-Motion Accessibility", () => {
     expect(studio.reducedMotion).toBe(true);
   });
 });
+
+describe("Weather Horizon Anchoring & Edge-to-Edge Scaling", () => {
+  it("anchors weather ground layers onto FLOOR_Y=198 and spans full 356px stage width", () => {
+    const studio = new StudioStage();
+    studio.showBody = false;
+    studio.showTarget = false;
+    studio.act = null;
+
+    for (const weatherId of ["weather/blizzard", "weather/god-rays", "weather/fireflies"]) {
+      studio.setWeather(weatherId);
+      studio.weatherFx.update(0.8);
+      studio.render();
+
+      const { w, color, light } = studio.frame;
+      const hasPixel = (x, y) => {
+        const i = y * w + x;
+        return color[i] !== 0 || (light[i] & 0xffffff) !== 0;
+      };
+
+      let leftEdge = false;
+      let rightEdge = false;
+      let horizonContact = false;
+
+      for (let y = 0; y < 210; y++) {
+        for (let x = 0; x < 10; x++) if (hasPixel(x, y)) leftEdge = true;
+        for (let x = 346; x < w; x++) if (hasPixel(x, y)) rightEdge = true;
+      }
+      for (let y = 195; y <= 204; y++) {
+        for (let x = 0; x < w; x++) if (hasPixel(x, y)) horizonContact = true;
+      }
+
+      expect(leftEdge, `${weatherId} left edge coverage`).toBe(true);
+      expect(rightEdge, `${weatherId} right edge coverage`).toBe(true);
+      expect(horizonContact, `${weatherId} floor horizon contact at y=198`).toBe(true);
+    }
+  });
+});

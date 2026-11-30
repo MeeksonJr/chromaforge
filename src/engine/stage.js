@@ -82,6 +82,73 @@ function drawSkeletonOverlay(frame, pose, originX, originY, flip) {
   }
 }
 
+/**
+ * Renders a weather effect into its native 320x180 frame (with floor anchored at meta.origin[1])
+ * and blits it edge-to-edge onto the 356x244 stage so sky spans 0..FLOOR_Y and ground snow/grass/pools
+ * sit directly on FLOOR_Y instead of floating mid-air.
+ */
+function blitWeatherLayer(weatherFx, weatherFrame, targetFrame, layer) {
+  if (!weatherFx || !weatherFrame) return;
+  const [ww, wh] = weatherFx.meta?.size ?? [320, 180];
+  const [, woy] = weatherFx.meta?.origin ?? [160, 170];
+
+  clearFrame(weatherFrame);
+  weatherFx.draw(weatherFrame, layer);
+
+  const dstW = targetFrame.w;
+  const dstH = targetFrame.h;
+  const groundOutH = woy < wh ? Math.min(dstH - FLOOR_Y, Math.round((wh - woy) * (FLOOR_Y / woy))) : 0;
+  const maxDstY = FLOOR_Y + groundOutH;
+
+  const sxTable = new Int32Array(dstW);
+  for (let dx = 0; dx < dstW; dx++) {
+    sxTable[dx] = Math.min(ww - 1, Math.floor((dx * ww) / dstW));
+  }
+
+  const srcC = weatherFrame.color;
+  const srcL = weatherFrame.light;
+  const dstC = targetFrame.color;
+  const dstL = targetFrame.light;
+
+  for (let dy = 0; dy < maxDstY; dy++) {
+    const sy =
+      dy < FLOOR_Y
+        ? Math.min(woy - 1, Math.floor((dy * woy) / FLOOR_Y))
+        : Math.min(wh - 1, woy + Math.floor(((dy - FLOOR_Y) * (wh - woy)) / Math.max(1, groundOutH)));
+    const srcRow = sy * ww;
+    const dstRow = dy * dstW;
+
+    for (let dx = 0; dx < dstW; dx++) {
+      const si = srcRow + sxTable[dx];
+      const di = dstRow + dx;
+      const sc = srcC[si];
+      if (sc) {
+        const sa = sc >>> 24;
+        if (sa === 255 || !dstC[di]) {
+          dstC[di] = sc;
+        } else if (sa > 0) {
+          const dc = dstC[di];
+          const k = sa / 255;
+          const r = Math.round((sc & 255) * k + (dc & 255) * (1 - k));
+          const g = Math.round(((sc >>> 8) & 255) * k + ((dc >>> 8) & 255) * (1 - k));
+          const b = Math.round(((sc >>> 16) & 255) * k + ((dc >>> 16) & 255) * (1 - k));
+          const a = Math.max(sa, dc >>> 24);
+          dstC[di] = (a << 24) | (b << 16) | (g << 8) | r;
+        }
+      }
+
+      const sl = srcL[si] & 0xffffff;
+      if (sl) {
+        const dl = dstL[di];
+        const r = Math.min(255, (dl & 255) + (sl & 255));
+        const g = Math.min(255, ((dl >>> 8) & 255) + ((sl >>> 8) & 255));
+        const b = Math.min(255, ((dl >>> 16) & 255) + ((sl >>> 16) & 255));
+        dstL[di] = (255 << 24) | (b << 16) | (g << 8) | r;
+      }
+    }
+  }
+}
+
 export class StudioStage {
   constructor() {
     this.w = STAGE_W;
@@ -95,6 +162,7 @@ export class StudioStage {
     this.act = null;
     this.span = { from: 0, to: 1 };
     this.weatherFx = null;
+    this.weatherFrame = null;
     this.weatherId = "none";
 
     this.playing = true;
@@ -121,11 +189,15 @@ export class StudioStage {
     this.weatherId = weatherId;
     if (!weatherId || weatherId === "none") {
       this.weatherFx = null;
+      this.weatherFrame = null;
       return;
     }
     const mod = getEffect(weatherId);
     if (mod) {
-      this.weatherFx = createFx(mod, { x: Math.round(this.w / 2), y: Math.round(this.h / 2), seed: 13 });
+      const [ww, wh] = mod.meta?.size ?? [320, 180];
+      const [wox, woy] = mod.meta?.origin ?? [160, 170];
+      this.weatherFrame = createFrame(ww, wh);
+      this.weatherFx = createFx(mod, { x: wox, y: woy, seed: 13 });
     }
   }
 
@@ -207,7 +279,7 @@ export class StudioStage {
     const t0 = performance.now();
     clearFrame(this.frame);
     if (this.weatherFx) {
-      this.weatherFx.draw(this.frame, "back");
+      blitWeatherLayer(this.weatherFx, this.weatherFrame, this.frame, "back");
     }
 
     if (this.act) {
@@ -237,7 +309,7 @@ export class StudioStage {
     }
 
     if (this.weatherFx) {
-      this.weatherFx.draw(this.frame, "front");
+      blitWeatherLayer(this.weatherFx, this.weatherFrame, this.frame, "front");
     }
 
     composite(this.frame, this.rgba, this.bgCache);
@@ -275,6 +347,7 @@ export class ArenaStage {
     this.bgCache = backdrop(this.bgKind, this.w, this.h, FLOOR_Y);
 
     this.weatherFx = null;
+    this.weatherFrame = null;
     this.critters = [];
     this.activeEffects = []; // { fx, layerMode, x, y, flip }
     this.popups = []; // { text, x, y, vy, age, life, color }
@@ -296,11 +369,15 @@ export class ArenaStage {
   setWeather(weatherId) {
     if (!weatherId || weatherId === "none") {
       this.weatherFx = null;
+      this.weatherFrame = null;
       return;
     }
     const mod = getEffect(weatherId);
     if (mod) {
-      this.weatherFx = createFx(mod, { x: Math.round(this.w / 2), y: Math.round(this.h / 2), seed: 29 });
+      const [ww, wh] = mod.meta?.size ?? [320, 180];
+      const [wox, woy] = mod.meta?.origin ?? [160, 170];
+      this.weatherFrame = createFrame(ww, wh);
+      this.weatherFx = createFx(mod, { x: wox, y: woy, seed: 29 });
     }
   }
 
@@ -386,7 +463,7 @@ export class ArenaStage {
     const t0 = performance.now();
     clearFrame(this.frame);
 
-    if (this.weatherFx) this.weatherFx.draw(this.frame, "back");
+    if (this.weatherFx) blitWeatherLayer(this.weatherFx, this.weatherFrame, this.frame, "back");
     for (const fx of this.activeEffects) fx.draw(this.frame, "back");
 
     for (const c of this.critters) {
@@ -401,7 +478,7 @@ export class ArenaStage {
     }
 
     for (const fx of this.activeEffects) fx.draw(this.frame, "front");
-    if (this.weatherFx) this.weatherFx.draw(this.frame, "front");
+    if (this.weatherFx) blitWeatherLayer(this.weatherFx, this.weatherFrame, this.frame, "front");
 
     // In-buffer pixel combat popups
     for (const p of this.popups) {

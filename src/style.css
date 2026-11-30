@@ -60,7 +60,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
+  padding: calc(10px + env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
   background: rgba(15, 13, 24, 0.94);
   border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
@@ -751,13 +751,15 @@ canvas {
 }
 
 .reward-modal {
-  position: absolute;
+  position: fixed;
   inset: 0;
-  background: rgba(8, 7, 14, 0.82);
+  padding: 16px;
+  overflow-y: auto;
+  background: rgba(8, 7, 14, 0.84);
   display: flex;
   justify-content: center;
   align-items: center;
-  z-index: 20;
+  z-index: 60;
 }
 
 .reward-card {
@@ -951,7 +953,7 @@ canvas {
 
 @media (max-width: 768px) {
   .topbar {
-    padding: max(8px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
+    padding: calc(10px + env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
   }
 
   .subtitle,

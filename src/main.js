@@ -53,6 +53,8 @@ import { GauntletRun, getDailySeed, buildDailyFloors } from "./game/gauntlet.js"
 import { createDefaultDmRoom, createDefaultDmCampaign, normalizeDmCampaign, compileDmCampaignToFloors } from "./game/dm-campaign.js";
 import { CombatEncounter } from "./game/combat-loop.js";
 import { FAMILIAR_CATALOG, FAMILIAR_LIST, CLASS_DEFAULT_FAMILIAR } from "./game/party-hazards.js";
+import { SpellCardPreviewManager, CARD_W, CARD_H, METAMAGIC_PREVIEW_FX } from "./studio/card-preview.js";
+import { TROPHY_CATALOG, loadChronicles, saveChronicles, recordChronicleEvent } from "./game/trophy-codex.js";
 
 const appState = loadAppState();
 let settings = appState.settings;
@@ -69,6 +71,9 @@ music.setMuted(!!settings.musicMuted);
 const studioStage = new StudioStage();
 studioStage.setBackdrop(settings.defaultBackdrop ?? "ground");
 const arenaStage = new ArenaStage();
+const cardPreviews = new SpellCardPreviewManager();
+const boosterPreviews = new SpellCardPreviewManager();
+let chronicles = loadChronicles();
 const transitionCtrl = new TransitionController();
 const titleStage = new TitleStage(heroProfile);
 const charPreviewStage = new CharacterPreviewStage(heroProfile);
@@ -522,6 +527,28 @@ function runInBrowserAudit(compiled) {
 }
 
 // ==================== ARENA / D&D GAUNTLET & METAMAGIC DECK ====================
+function trackChronicle(eventName, payload = {}) {
+  const { newlyUnlocked } = recordChronicleEvent(chronicles, eventName, payload);
+  saveChronicles(chronicles);
+  if (newlyUnlocked.length) {
+    showToast(`🏆 Trophy Unlocked: ${newlyUnlocked.map((t) => t.name).join(", ")}!`);
+  }
+}
+
+function mountArenaCardPreviews() {
+  cardPreviews.clear();
+  document.querySelectorAll("#arena-move-cards canvas[data-move-slot]").forEach((cv) => {
+    const m = grimoire[Number(cv.dataset.moveSlot)];
+    if (!m) return;
+    const fxId = m.impact?.enabled ? m.impact.fxId : m.delivery?.fxId;
+    cardPreviews.mount(cv, { fxId, palette: m.palette, seed: m.seed ?? 7 });
+  });
+  document.querySelectorAll("#metamagic-hand canvas[data-meta-id]").forEach((cv) => {
+    const id = cv.dataset.metaId;
+    cardPreviews.mount(cv, { fxId: METAMAGIC_PREVIEW_FX[id] ?? "arcane/mana-burst", seed: 19 });
+  });
+}
+
 function syncLevelMusic() {
   const modeForMusic = activeMode === "dm" ? "studio" : activeMode;
   const trackId = trackIdForContext(modeForMusic, gauntlet.currentFloor?.floor ?? 1, !!ghostBuild, inCampfire);
@@ -548,14 +575,21 @@ function renderMetamagicHand() {
   handEl.innerHTML = metamagicDeck.hand
     .map(
       (c, i) => `<button class="meta-card rarity-${c.rarity}" data-meta-idx="${i}" data-testid="meta-card-${i}">
-        <div class="meta-card-top">
-          <strong>${c.name}</strong>
-          <span class="badge">${c.cost} MP · ${c.tag}</span>
+        <div class="meta-card-head">
+          <canvas class="meta-preview-canvas" width="${CARD_W}" height="${CARD_H}" data-meta-id="${c.id}"></canvas>
+          <div class="meta-card-info">
+            <div class="meta-card-top">
+              <strong>${c.name}</strong>
+              <span class="badge">${c.cost} MP · ${c.tag}</span>
+            </div>
+            <small>${c.desc}</small>
+          </div>
         </div>
-        <small>${c.desc}</small>
       </button>`
     )
     .join("");
+
+  mountArenaCardPreviews();
 
   handEl.querySelectorAll(".meta-card").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -647,11 +681,15 @@ function startEncounter(ghostDuel = null) {
       row.textContent = msg;
       logEl.prepend(row);
     },
+    onEvent: (eventName, payload) => trackChronicle(eventName, payload),
     onEnd: (result) => {
       if (result === "victory") {
         carryOverHp = encounter.hero.hp;
         heroProfile.gold = (heroProfile.gold ?? 0) + 20;
         persistState();
+        if (gauntlet.isDaily) {
+          trackChronicle("daily_win", { label: gauntlet.dailyLabel });
+        }
         if (ghostBuild) {
           $("reward-title").textContent = `Ghost Duel Won vs ${ghostBuild.heroName}!`;
           $("reward-desc").textContent = "You defeated the shared build! Click below to return to the Gauntlet.";
@@ -736,13 +774,23 @@ function renderArenaMoveCards() {
     .map((m, i) => {
       const bal = applyHeroStatsToBalance(analyzeMoveBalance(m), heroProfile, m);
       const rarity = cardRarityForRecipe(m, bal);
+      const ramp = resolvePaletteRamp(m.palette).slice(0, 7);
+      const strip = ramp.map((c) => `<span style="background:${c}"></span>`).join("");
       return `<button class="move-card rarity-${rarity}" data-cast-slot="${i}" data-testid="cast-move-${i}">
-        <strong>[${i + 1}] ${m.name}</strong>
-        <small>${bal.baseDamage} DMG · ${bal.manaCost} MP · ${bal.startupFrames}f</small>
-        <small style="color:var(--accent)">${m.element.toUpperCase()} · ${m.weapon} · ${rarity.toUpperCase()}</small>
+        <div class="move-card-head">
+          <canvas class="card-preview-canvas" width="${CARD_W}" height="${CARD_H}" data-move-slot="${i}" data-testid="move-card-canvas-${i}"></canvas>
+          <div class="move-card-info">
+            <strong>[${i + 1}] ${m.name}</strong>
+            <small>${bal.baseDamage} DMG · ${bal.manaCost} MP · ${bal.startupFrames}f</small>
+            <small style="color:var(--accent)">${m.element.toUpperCase()} · ${m.weapon} · ${rarity.toUpperCase()}</small>
+          </div>
+        </div>
+        <div class="card-swatch-strip" aria-hidden="true">${strip}</div>
       </button>`;
     })
     .join("");
+
+  mountArenaCardPreviews();
 
   el.querySelectorAll(".move-card").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -873,14 +921,23 @@ function bindArenaEvents() {
     grid.innerHTML = pulls
       .map(
         (c, i) => `<button class="meta-card rarity-${c.rarity}" data-pull-idx="${i}" data-testid="booster-pick-${i}">
-          <div class="meta-card-top">
-            <strong>${c.name}</strong>
-            <span class="badge">${c.cost} MP · ${c.tag}</span>
+          <div class="meta-card-head">
+            <canvas class="meta-preview-canvas" width="${CARD_W}" height="${CARD_H}" data-booster-id="${c.id}"></canvas>
+            <div class="meta-card-info">
+              <div class="meta-card-top">
+                <strong>${c.name}</strong>
+                <span class="badge">${c.cost} MP · ${c.tag}</span>
+              </div>
+              <small>${c.desc}</small>
+            </div>
           </div>
-          <small>${c.desc}</small>
         </button>`
       )
       .join("");
+    boosterPreviews.clear();
+    grid.querySelectorAll("canvas[data-booster-id]").forEach((cv) => {
+      boosterPreviews.mount(cv, { fxId: METAMAGIC_PREVIEW_FX[cv.dataset.boosterId] ?? "arcane/mana-burst", seed: 29 });
+    });
     grid.querySelectorAll("button").forEach((b) => {
       b.addEventListener("click", () => {
         const picked = pulls[Number(b.dataset.pullIdx)];
@@ -1220,16 +1277,53 @@ function initCharacterAndTitle() {
     });
   });
   $("menu-settings").addEventListener("click", openSettingsModal);
+  $("menu-trophies")?.addEventListener("click", openTrophyModal);
   $("btn-go-title").addEventListener("click", () => navigateTo("title"));
 
   refreshHeroUI();
 }
 
+function openTrophyModal() {
+  const statsGrid = $("chronicles-stats-grid");
+  if (statsGrid) {
+    const dailyStr = chronicles.dailyClears?.length ? `${chronicles.dailyClears.length} (${chronicles.dailyClears.slice(-2).join(", ")})` : "0";
+    statsGrid.innerHTML = [
+      ["Victories", String(chronicles.totalVictories ?? 0)],
+      ["Highest Hit", `${chronicles.highestHit ?? 0} DMG`],
+      ["Nat 20 Crits", String(chronicles.nat20Count ?? 0)],
+      ["Interrupts", String(chronicles.interrupts ?? 0)],
+      ["Hazard Slams", String(chronicles.hazardSlams ?? 0)],
+      ["Daily Clears", dailyStr],
+    ]
+      .map(([k, v]) => `<div class="stat-item"><span>${k}</span><strong>${v}</strong></div>`)
+      .join("");
+  }
+
+  const grid = $("trophy-grid");
+  if (grid) {
+    const unlockedSet = new Set(chronicles.unlockedTrophies ?? []);
+    grid.innerHTML = TROPHY_CATALOG.map((t) => {
+      const unlocked = unlockedSet.has(t.id);
+      return `<div class="trophy-item ${unlocked ? "unlocked" : ""}" data-testid="trophy-${t.id}">
+        <div class="trophy-icon" aria-hidden="true">${unlocked ? t.icon : "🔒"}</div>
+        <div class="trophy-body">
+          <strong>${t.name} ${unlocked ? "· UNLOCKED" : ""}</strong>
+          <small>${t.desc}</small>
+        </div>
+      </div>`;
+    }).join("");
+  }
+
+  $("trophy-modal")?.classList.remove("hidden");
+}
+
 function applySettingsToRuntime() {
   audio.volume = settings.volume;
   audio.muted = settings.muted;
+  audio.setMode?.(settings.audioMode ?? "synth");
   music.setVolume(settings.musicVolume ?? 0.42);
   music.setMuted(!!settings.musicMuted);
+  music.setTimbre?.(settings.audioMode === "cc0_pack" ? "acoustic" : "retro");
 
   const audioBtn = $("btn-audio-toggle");
   if (audioBtn) {
@@ -1258,6 +1352,7 @@ function openSettingsModal() {
   $("chk-set-crt").checked = settings.crtScanlines;
   $("sel-set-backdrop").value = settings.defaultBackdrop ?? "ground";
   $("sel-set-transition").value = settings.transitionStyle ?? "transitions/diamond-wipe";
+  if ($("sel-set-audio-mode")) $("sel-set-audio-mode").value = settings.audioMode ?? "synth";
   $("settings-modal").classList.remove("hidden");
 }
 
@@ -1266,6 +1361,8 @@ function initSettingsModal() {
     (t) => `<option value="${t.id}">${t.label}</option>`
   ).join("");
 
+  $("btn-open-trophies")?.addEventListener("click", openTrophyModal);
+  $("btn-close-trophies")?.addEventListener("click", () => $("trophy-modal").classList.add("hidden"));
   $("btn-open-settings").addEventListener("click", openSettingsModal);
   $("btn-close-settings").addEventListener("click", () => $("settings-modal").classList.add("hidden"));
   $("btn-settings-done").addEventListener("click", () => {
@@ -1322,6 +1419,18 @@ function initSettingsModal() {
     persistState();
   });
 
+  $("sel-set-audio-mode")?.addEventListener("change", (e) => {
+    settings.audioMode = e.target.value;
+    applySettingsToRuntime();
+    persistState();
+    showToast(settings.audioMode === "cc0_pack" ? "Switched to Acoustic CC0 Audio Pack!" : "Switched to Zero-Asset Retro Synth!");
+  });
+
+  $("btn-preview-audio-pack")?.addEventListener("click", () => {
+    audio.unlock();
+    audio.playFoley("nat20_fanfare");
+  });
+
   $("btn-reset-profile").addEventListener("click", () => {
     const fresh = resetAppState();
     settings = fresh.settings;
@@ -1356,6 +1465,7 @@ function startDailyRun(shouldNavigate = false) {
 
 function startDmCampaign(campaign, { transition = true } = {}) {
   dmCampaign = normalizeDmCampaign(campaign);
+  trackChronicle("dm_campaign", { title: dmCampaign.title });
   const compiled = compileDmCampaignToFloors(dmCampaign);
   carryOverHp = null;
   pendingAdvantage = false;
@@ -1494,6 +1604,7 @@ function initDmStudio() {
   $("btn-dm-playtest").addEventListener("click", () => startDmCampaign(dmCampaign));
   $("btn-dm-share").addEventListener("click", async () => {
     dmCampaign = normalizeDmCampaign(dmCampaign);
+    trackChronicle("dm_campaign", { title: dmCampaign.title });
     const token = encodeCampaignToken(dmCampaign);
     const url = `${window.location.origin}${window.location.pathname}#campaign=${token}`;
     window.history.replaceState(null, "", `#campaign=${token}`);
@@ -1762,6 +1873,7 @@ window.__CHROMAFORGE__ = {
   getGrimoire: () => grimoire,
   getDmCampaign: () => dmCampaign,
   getGauntlet: () => gauntlet,
+  getChronicles: () => chronicles,
   getHeroProfile: () => heroProfile,
   getSettings: () => settings,
   getLastRoll: () => encounter?.lastRoll ?? null,
@@ -1824,6 +1936,10 @@ function frameLoop(now) {
     const rgba = encounter.render();
     arenaImg.data.set(rgba);
     arenaCtx.putImageData(arenaImg, 0, 0);
+    cardPreviews.stepAndRender(dt, { reducedMotion: arenaStage.reducedMotion });
+    if (!$("booster-modal")?.classList.contains("hidden")) {
+      boosterPreviews.stepAndRender(dt, { reducedMotion: arenaStage.reducedMotion });
+    }
     updateArenaHUD();
     $("telemetry-badge").textContent = `${arenaStage.lastRenderMs.toFixed(1)} ms/f`;
   } else if (activeMode === "codex" && codexInst) {

@@ -1,0 +1,78 @@
+{
+  "packName": "ChromaForge Acoustic & Impact CC0 Pack",
+  "license": "CC0-1.0",
+  "sampleRate": 22050,
+  "format": "audio/wav",
+  "sounds": {
+    "sword_slash": {
+      "file": "/audio/cc0/sword_slash.wav",
+      "bytes": 14156,
+      "durationSec": 0.32
+    },
+    "heavy_impact": {
+      "file": "/audio/cc0/heavy_impact.wav",
+      "bytes": 17684,
+      "durationSec": 0.4
+    },
+    "bow_twang": {
+      "file": "/audio/cc0/bow_twang.wav",
+      "bytes": 15920,
+      "durationSec": 0.36
+    },
+    "shield_block": {
+      "file": "/audio/cc0/shield_block.wav",
+      "bytes": 19888,
+      "durationSec": 0.45
+    },
+    "interrupt_crit": {
+      "file": "/audio/cc0/interrupt_crit.wav",
+      "bytes": 19888,
+      "durationSec": 0.45
+    },
+    "dice_roll": {
+      "file": "/audio/cc0/dice_roll.wav",
+      "bytes": 16802,
+      "durationSec": 0.38
+    },
+    "nat20_fanfare": {
+      "file": "/audio/cc0/nat20_fanfare.wav",
+      "bytes": 30032,
+      "durationSec": 0.68
+    },
+    "nat1_fumble": {
+      "file": "/audio/cc0/nat1_fumble.wav",
+      "bytes": 24298,
+      "durationSec": 0.55
+    },
+    "card_draw": {
+      "file": "/audio/cc0/card_draw.wav",
+      "bytes": 7982,
+      "durationSec": 0.18
+    },
+    "card_play": {
+      "file": "/audio/cc0/card_play.wav",
+      "bytes": 14156,
+      "durationSec": 0.32
+    },
+    "booster_open": {
+      "file": "/audio/cc0/booster_open.wav",
+      "bytes": 33118,
+      "durationSec": 0.75
+    },
+    "transition_whoosh": {
+      "file": "/audio/cc0/transition_whoosh.wav",
+      "bytes": 15478,
+      "durationSec": 0.35
+    },
+    "victory_fanfare": {
+      "file": "/audio/cc0/victory_fanfare.wav",
+      "bytes": 37528,
+      "durationSec": 0.85
+    },
+    "defeat_sting": {
+      "file": "/audio/cc0/defeat_sting.wav",
+      "bytes": 33118,
+      "durationSec": 0.75
+    }
+  }
+}

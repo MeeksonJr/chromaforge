@@ -15,11 +15,14 @@ test.describe("ChromaForge End-to-End Verification", () => {
     await expect(page.getByTestId("title-hero-pill")).toContainText("Kaelen");
     await expect(page.getByTestId("now-playing-badge")).toContainText("Embers of the Inked Realm");
 
-    // 2. Open Settings Modal, pick Slash Wipe transition & CRT Scanlines
+    // 2. Open Settings Modal, pick Slash Wipe transition, CRT Scanlines & CC0 Audio Pack Mode
     await page.getByTestId("menu-settings").click();
     await expect(page.getByTestId("settings-modal")).toBeVisible();
     await page.getByTestId("sel-set-transition").selectOption("transitions/slash-wipe");
     await page.getByTestId("chk-set-crt").check();
+    await page.getByTestId("sel-set-audio-mode").selectOption("cc0_pack");
+    expect((await page.request.get("/audio/cc0/manifest.json")).status()).toBe(200);
+    expect((await page.request.get("/audio/cc0/sword_slash.wav")).status()).toBe(200);
     await page.getByTestId("btn-settings-done").click();
     await expect(page.getByTestId("settings-modal")).toBeHidden();
 
@@ -90,6 +93,18 @@ test.describe("ChromaForge End-to-End Verification", () => {
     await page.getByTestId("btn-summon-familiar").click();
     await expect(page.getByTestId("familiar-badge")).toContainText("Cinder Skull");
 
+    await expect(page.getByTestId("move-card-canvas-0")).toBeVisible();
+    const cardHasPixels = await page.evaluate(() => {
+      const c = document.querySelector("[data-testid='move-card-canvas-0']");
+      const ctx = c.getContext("2d");
+      const data = ctx.getImageData(0, 0, c.width, c.height).data;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] + data[i + 1] + data[i + 2] > 40) return true;
+      }
+      return false;
+    });
+    expect(cardHasPixels).toBe(true);
+
     await page.getByTestId("btn-deploy-hazard").click();
     await expect(page.getByTestId("hazard-badge")).toContainText("Hazards: 1");
 
@@ -112,6 +127,16 @@ test.describe("ChromaForge End-to-End Verification", () => {
     expect(postHp).toBeLessThan(initialHp);
     await expect(page.getByTestId("arena-dice-readout")).toContainText("d20:");
 
+    // If a lucky Nat 20 + Counter-Interrupt defeated Ember Sentinel in one hit, claim reward & campfire
+    if (await page.locator("#reward-modal").isVisible()) {
+      await page.locator("#reward-choices button").first().click();
+      await page.getByTestId("btn-next-floor").click();
+      if (await page.locator("#dnd-encounter-modal").isVisible()) {
+        await page.getByTestId("dnd-choice-0").click();
+        await page.getByTestId("btn-dnd-continue").click();
+      }
+    }
+
     // 7. DM Campaign Studio: author custom dungeon, share #campaign= hash, playtest, and switch to Daily Seed Run
     await page.getByTestId("tab-dm").click();
     await expect(page.getByTestId("inp-dm-title")).toBeVisible({ timeout: 5000 });
@@ -127,6 +152,13 @@ test.describe("ChromaForge End-to-End Verification", () => {
 
     await page.getByTestId("btn-daily-run").click();
     await expect(page.getByTestId("run-mode-badge")).toContainText("DAILY");
+
+    // 8. Open Chronicles Trophy Codex & verify unlocked trophies (Familiar Bond & Dungeon Architect)
+    await page.getByTestId("btn-open-trophies").click();
+    await expect(page.getByTestId("trophy-modal")).toBeVisible();
+    await expect(page.getByTestId("trophy-familiar_bond")).toContainText("UNLOCKED");
+    await expect(page.getByTestId("trophy-dungeon_architect")).toContainText("UNLOCKED");
+    await page.getByTestId("btn-close-trophies").click();
 
     expect(pageErrors).toEqual([]);
   });
@@ -197,8 +229,13 @@ test.describe("ChromaForge End-to-End Verification", () => {
     const endVal = Number(await enemyTrack.getAttribute("aria-valuenow"));
     expect(endVal).toBeLessThan(startVal);
 
-    // 7. Navigate back to Title via mobile bottom nav & open DM Campaign Studio (zero overflow + >= 44px CTA)
+    // 7. Navigate back to Title via mobile bottom nav, check Trophies modal & DM Studio (zero overflow + >= 44px CTA)
     await page.getByTestId("mob-tab-title").tap();
+    await page.getByTestId("menu-trophies").tap();
+    await expect(page.getByTestId("trophy-modal")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+    await page.getByTestId("btn-close-trophies").tap();
+
     await page.getByTestId("menu-dm-studio").tap();
     await expect(page.getByTestId("btn-dm-playtest")).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);

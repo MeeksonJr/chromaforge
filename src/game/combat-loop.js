@@ -74,11 +74,13 @@ export class CombatEncounter {
     ghostDuel = null,
     onLog = null,
     onEnd = null,
+    onEvent = null,
   }) {
     this.stage = stage;
     this.audio = audioBridge;
     this.onLog = onLog;
     this.onEnd = onEnd;
+    this.onEvent = onEvent;
 
     this.heroProfile = heroProfile ?? createHeroProfile("spellblade");
     this.derived = computeDerivedStats(this.heroProfile);
@@ -241,6 +243,7 @@ export class CombatEncounter {
     this.audio?.playFoley("card_play");
     this.stage.addPopup(`SUMMON ${cfg.name.toUpperCase()}!`, fam.x, FLOOR_Y - 48, cfg.color);
     this.log(`Summoned ${cfg.name} (${fam.damage} DMG/tick, CHA-scaled)!`);
+    this.onEvent?.("familiar_summon", { id: fam.id });
     return { ok: true, familiar: fam };
   }
 
@@ -404,6 +407,7 @@ export class CombatEncounter {
         if (sunFx) this.stage.spawnEffect(sunFx, { x: defender.currentX(), y: FLOOR_Y - 12, seed: 23 });
         if (this.derived.chillOnCrit) chilledByPassive = true;
         this.audio?.playFoley("nat20_fanfare");
+        this.onEvent?.("nat20", { raw: roll.raw });
         this.log(`CRITICAL d20 (${roll.raw} + ${mod} = ${roll.total})! 1.6x damage!`);
       } else if (roll.isNat1) {
         dmg = Math.max(8, Math.round(dmg * 0.55));
@@ -432,6 +436,7 @@ export class CombatEncounter {
       if (critFx) this.stage.spawnEffect(critFx, { x: defender.currentX(), y: FLOOR_Y - 22, seed: 3 });
       this.stage.addPopup("INTERRUPT!", defender.currentX(), FLOOR_Y - 58, "#ff8fe6");
       this.audio?.playFoley("interrupt_crit");
+      if (attacker === this.hero) this.onEvent?.("interrupt", { target: defender.name });
       this.log(`COUNTER-INTERRUPT! Cancelled ${defender.name}'s cast for 1.5x damage!`);
     }
 
@@ -484,6 +489,7 @@ export class CombatEncounter {
     );
     if (attacker === this.hero) {
       this.comboCount++;
+      this.onEvent?.("hit_damage", { dmg });
       this.audio?.playCue(recipe, "impact");
       if (recipe.hit.amp >= 3) this.audio?.playFoley("heavy_impact");
     } else {
@@ -550,6 +556,7 @@ export class CombatEncounter {
       this.stage.addPopup("VICTORY!", 178, 84, "#ffe27a");
       this.audio?.playFoley("victory_fanfare");
       this.log(`${this.enemy.name} defeated!`);
+      this.onEvent?.("victory", { bossPhase: this.bossPhase });
       this.onEnd?.("victory");
       return true;
     }
@@ -637,6 +644,7 @@ export class CombatEncounter {
             this.stage.triggerHitStop(0.11, 0.2, 3);
             this.stage.addPopup(`HAZARD SLAM! -${haz.slamDamage}`, this.enemy.currentX(), FLOOR_Y - 62, haz.color);
             this.log(`HAZARD SLAM! Knocked ${this.enemy.name} into ${haz.name} for +${haz.slamDamage} DMG!`);
+            this.onEvent?.("hazard_slam", { dmg: haz.slamDamage });
             this._maybeTriggerPhase2();
             if (this._checkOutcome()) break;
           } else if (res.tickReady && haz.overlaps(this.enemy)) {

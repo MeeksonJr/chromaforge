@@ -12,7 +12,8 @@
     "test:fx": "node tools/audit-recipes.mjs",
     "test:e2e": "playwright test",
     "test": "npm run test:fx && npm run test:unit && npm run test:e2e",
-    "icons": "node tools/generate-pwa-icons.mjs"
+    "icons": "node tools/generate-pwa-icons.mjs",
+    "audio:pack": "node tools/generate-cc0-audio-pack.mjs"
   },
   "dependencies": {
     "culori": "^4.0.2",

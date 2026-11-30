@@ -252,6 +252,52 @@ export class AudioBridge {
     this.ctx = null;
     this.muted = false;
     this.volume = 0.7;
+    this.mode = "synth"; // "synth" | "cc0_pack"
+    this.cc0Buffers = new Map();
+    this.cc0Loading = new Map();
+  }
+
+  setMode(mode = "synth") {
+    this.mode = mode === "cc0_pack" ? "cc0_pack" : "synth";
+    if (this.mode === "cc0_pack" && this.ctx && typeof fetch === "function") {
+      this.preloadPack();
+    }
+  }
+
+  preloadPack(names = Object.keys(FOLEY_PRESETS)) {
+    for (const name of names) {
+      this.preloadCc0Sound(name);
+    }
+  }
+
+  preloadCc0Sound(presetName) {
+    if (!this.ctx || typeof fetch !== "function" || this.cc0Buffers.has(presetName) || this.cc0Loading.has(presetName)) {
+      return this.cc0Loading.get(presetName) ?? null;
+    }
+    const p = fetch(`/audio/cc0/${presetName}.wav`)
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((ab) => (ab && this.ctx ? this.ctx.decodeAudioData(ab.slice(0)) : null))
+      .then((decoded) => {
+        if (decoded) this.cc0Buffers.set(presetName, decoded);
+        return decoded;
+      })
+      .catch(() => null)
+      .finally(() => this.cc0Loading.delete(presetName));
+    this.cc0Loading.set(presetName, p);
+    return p;
+  }
+
+  _playBuffer(buffer) {
+    const ctx = this.ensureContext();
+    if (!ctx || !buffer || this.muted) return false;
+    const src = ctx.createBufferSource();
+    const gain = ctx.createGain();
+    gain.gain.value = this.volume;
+    src.buffer = buffer;
+    src.connect(gain);
+    gain.connect(ctx.destination);
+    src.start();
+    return true;
   }
 
   ensureContext() {
@@ -308,6 +354,14 @@ export class AudioBridge {
   }
 
   playFoley(presetName) {
+    const ctx = this.ensureContext();
+    if (!ctx || this.muted) return;
+    if (this.mode === "cc0_pack") {
+      const cached = this.cc0Buffers.get(presetName);
+      if (cached && this._playBuffer(cached)) return;
+      // Trigger async preload for subsequent hits and immediately play synth fallback so tap never feels silent
+      this.preloadCc0Sound(presetName);
+    }
     const params = FOLEY_PRESETS[presetName];
     if (params) this.playParams(params);
   }

@@ -355,6 +355,7 @@ export class ArenaStage {
     this.activeEffects = []; // { fx, layerMode, x, y, flip }
     this.popups = []; // { text, x, y, vy, age, life, color }
     this.transitionFx = null;
+    this.transitionFrame = null;
     this.dice = new DiceRollerOverlay();
 
     this.stopT = 0;
@@ -416,7 +417,10 @@ export class ArenaStage {
   playTransition(transitionId = "transitions/diamond-wipe") {
     const mod = getEffect(transitionId);
     if (!mod) return;
-    this.transitionFx = createFx(mod, { x: Math.round(this.w / 2), y: Math.round(this.h / 2), seed: 99 });
+    const [tw, th] = mod.meta?.size ?? [320, 180];
+    const [ox, oy] = mod.meta?.origin ?? [0, 0];
+    this.transitionFrame = createFrame(tw, th);
+    this.transitionFx = createFx(mod, { x: ox, y: oy, seed: 99 });
   }
 
   spawnEffect(mod, opts = {}) {
@@ -450,7 +454,10 @@ export class ArenaStage {
     if (this.shakeT > 0) this.shakeT = Math.max(0, this.shakeT - dt);
     if (this.transitionFx) {
       this.transitionFx.update(dt);
-      if (this.transitionFx.done()) this.transitionFx = null;
+      if (this.transitionFx.done()) {
+        this.transitionFx = null;
+        this.transitionFrame = null;
+      }
     }
 
     if (this.stopT > 0) {
@@ -519,8 +526,24 @@ export class ArenaStage {
 
     this.dice.draw(this.frame);
 
-    if (this.transitionFx) {
-      this.transitionFx.draw(this.frame, "front");
+    if (this.transitionFx && this.transitionFrame) {
+      const tf = this.transitionFrame;
+      clearFrame(tf);
+      this.transitionFx.draw(tf, "back");
+      this.transitionFx.draw(tf, "front");
+      const dst = this.frame;
+      for (let dy = 0; dy < dst.h; dy++) {
+        const sy = Math.min(tf.h - 1, Math.floor((dy * tf.h) / dst.h));
+        const sRow = sy * tf.w;
+        const dRow = dy * dst.w;
+        for (let dx = 0; dx < dst.w; dx++) {
+          const sx = Math.min(tf.w - 1, Math.floor((dx * tf.w) / dst.w));
+          const c = tf.color[sRow + sx];
+          const l = tf.light[sRow + sx];
+          if (c) dst.color[dRow + dx] = c;
+          if (l & 0xffffff) dst.light[dRow + dx] = l;
+        }
+      }
     }
 
     composite(this.frame, this.rgba, this.bgCache);

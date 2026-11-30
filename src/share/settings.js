@@ -18,6 +18,7 @@ export const DEFAULT_SETTINGS = {
   muted: false,
   musicVolume: 0.42,
   musicMuted: false,
+  audioMode: "synth",
   reducedMotion: false,
   transitionStyle: "transitions/diamond-wipe",
   crtScanlines: false,

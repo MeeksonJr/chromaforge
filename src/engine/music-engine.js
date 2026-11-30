@@ -143,6 +143,11 @@ export class MusicEngine {
     this.nextNoteTime = 0;
     this.timerId = null;
     this.paused = false;
+    this.timbre = "retro"; // "retro" | "acoustic"
+  }
+
+  setTimbre(timbre = "retro") {
+    this.timbre = timbre === "acoustic" ? "acoustic" : "retro";
   }
 
   unlock(audioCtx) {
@@ -250,12 +255,22 @@ export class MusicEngine {
   _playTone(freq, time, dur, type, gainVal) {
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
-    osc.type = type;
+    const isAcoustic = this.timbre === "acoustic";
+    osc.type = isAcoustic ? (type === "square" || type === "sawtooth" ? "triangle" : "sine") : type;
     osc.frequency.setValueAtTime(freq, time);
+    const atk = isAcoustic ? 0.025 : 0.01;
     g.gain.setValueAtTime(0.001, time);
-    g.gain.linearRampToValueAtTime(gainVal, time + 0.01);
+    g.gain.linearRampToValueAtTime(gainVal, time + atk);
     g.gain.exponentialRampToValueAtTime(0.001, time + dur);
-    osc.connect(g);
+    if (isAcoustic) {
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.setValueAtTime(1450, time);
+      osc.connect(lp);
+      lp.connect(g);
+    } else {
+      osc.connect(g);
+    }
     g.connect(this.master);
     osc.start(time);
     osc.stop(time + dur + 0.02);

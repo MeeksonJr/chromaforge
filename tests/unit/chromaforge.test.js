@@ -29,6 +29,10 @@ import { TRANSITION_STYLES } from "../../src/share/settings.js";
 import { GAUNTLET_FLOORS, GauntletRun, getDailySeed, buildDailyFloors } from "../../src/game/gauntlet.js";
 import { FamiliarCompanion, FloorHazard } from "../../src/game/party-hazards.js";
 import { createDefaultDmCampaign, compileDmCampaignToFloors } from "../../src/game/dm-campaign.js";
+import { SpellCardPreviewManager, CARD_W, CARD_H, METAMAGIC_PREVIEW_FX } from "../../src/studio/card-preview.js";
+import { TROPHY_CATALOG, createDefaultChronicles, recordChronicleEvent } from "../../src/game/trophy-codex.js";
+import { AudioBridge } from "../../src/engine/audio-bridge.js";
+import { MusicEngine } from "../../src/engine/music-engine.js";
 
 describe("ChromaForge Core Determinism & Recipe Compiler", () => {
   it("produces byte-identical Uint32Array color & light buffers for the same seed", () => {
@@ -494,5 +498,69 @@ describe("Milestone 2D: DM Campaign Studio, #campaign= Codec & Daily Seeded Gaun
     });
     expect(enc.enemy.name).toBe("Crypt Sentinel");
     expect(enc.enemy.maxHp).toBe(240);
+  });
+});
+
+describe("Phase 3A & 3B: Live Spell-Card Previews, Trophy Codex & CC0 Audio Pack", () => {
+  it("renders non-empty 72x44 pixelfx mini-frames for Move Cards & Metamagic Cards", () => {
+    const mgr = new SpellCardPreviewManager();
+    const fakeCanvas = { width: CARD_W, height: CARD_H };
+    const entry1 = mgr.mount(fakeCanvas, { fxId: STARTER_RECIPES[0].impact.fxId, palette: STARTER_RECIPES[0].palette });
+    const entry2 = mgr.mount(fakeCanvas, { fxId: METAMAGIC_PREVIEW_FX.meteor_augment });
+
+    expect(entry1).toBeTruthy();
+    expect(entry2).toBeTruthy();
+    expect(entry1.rgba.some((v, idx) => idx % 4 !== 3 && v > 0)).toBe(true);
+    expect(mgr.stepAndRender(0.1)).toBe(true);
+    expect(mgr.stepAndRender(0.1, { reducedMotion: true })).toBe(false);
+  });
+
+  it("tracks Chronicles combat records and unlocks all 8 Trophy Codex badges without duplicates", () => {
+    let chron = createDefaultChronicles();
+    expect(TROPHY_CATALOG).toHaveLength(8);
+
+    const r1 = recordChronicleEvent(chron, "victory", { bossPhase: 2 });
+    expect(r1.newlyUnlocked.map((t) => t.id)).toEqual(expect.arrayContaining(["first_blood", "void_vanquisher"]));
+
+    // Repeating same event must not re-unlock
+    const r2 = recordChronicleEvent(chron, "victory", { bossPhase: 1 });
+    expect(r2.newlyUnlocked).toHaveLength(0);
+
+    recordChronicleEvent(chron, "interrupt");
+    recordChronicleEvent(chron, "hazard_slam");
+    recordChronicleEvent(chron, "nat20");
+    recordChronicleEvent(chron, "familiar_summon");
+    recordChronicleEvent(chron, "daily_win", { label: "2026-11-30" });
+    recordChronicleEvent(chron, "dm_campaign");
+    recordChronicleEvent(chron, "hit_damage", { dmg: 142 });
+
+    expect(chron.unlockedTrophies).toHaveLength(8);
+    expect(chron.highestHit).toBe(142);
+  });
+
+  it("provides 14 valid CC0 .wav files in public/audio/cc0 and switches AudioBridge / MusicEngine modes", () => {
+    const cc0Dir = join(process.cwd(), "public", "audio", "cc0");
+    const manifestPath = join(cc0Dir, "manifest.json");
+    expect(existsSync(manifestPath)).toBe(true);
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    expect(manifest.license).toBe("CC0-1.0");
+    expect(Object.keys(manifest.sounds)).toHaveLength(14);
+
+    for (const [name, info] of Object.entries(manifest.sounds)) {
+      const wavPath = join(cc0Dir, `${name}.wav`);
+      expect(existsSync(wavPath), `${name}.wav exists`).toBe(true);
+      const buf = readFileSync(wavPath);
+      expect(String.fromCharCode(...buf.subarray(0, 4))).toBe("RIFF");
+      expect(String.fromCharCode(...buf.subarray(8, 12))).toBe("WAVE");
+      expect(buf.byteLength).toBe(info.bytes);
+    }
+
+    const bridge = new AudioBridge();
+    bridge.setMode("cc0_pack");
+    expect(bridge.mode).toBe("cc0_pack");
+
+    const music = new MusicEngine();
+    music.setTimbre("acoustic");
+    expect(music.timbre).toBe("acoustic");
   });
 });

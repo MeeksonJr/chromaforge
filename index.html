@@ -56,6 +56,7 @@
 
     <div class="topbar-controls">
       <button id="btn-install-pwa" class="btn btn-primary hidden" data-testid="btn-install-pwa" aria-label="Install ChromaForge App">Install</button>
+      <button id="btn-open-trophies" class="btn btn-ghost" data-testid="btn-open-trophies" aria-label="Open Hall of Fame and Trophies">Trophies</button>
       <button id="btn-open-settings" class="btn btn-ghost" data-testid="btn-open-settings" aria-label="Open Game Settings">Settings</button>
       <button id="btn-share-build" class="btn btn-ghost" data-testid="btn-share-build" title="Copy shareable #grimoire URL">Share</button>
       <button id="btn-motion-toggle" class="btn btn-ghost" data-testid="btn-motion-toggle" aria-pressed="false" title="Toggle reduced camera shake">Motion: ON</button>
@@ -110,8 +111,12 @@
           </div>
           <div class="title-menu-row">
             <button id="menu-ghost-duel" class="btn btn-accent" data-testid="menu-ghost-duel">Ghost Duel</button>
-            <button id="menu-settings" class="btn btn-ghost" data-testid="menu-settings">Settings &amp; Transitions</button>
+            <button id="menu-trophies" class="btn btn-ghost" data-testid="menu-trophies">Hall of Fame &amp; Trophies</button>
           </div>
+          <button id="menu-settings" class="btn btn-ghost menu-btn" data-testid="menu-settings">
+            <strong>⚙ Settings, Audio Pack &amp; Transitions</strong>
+            <small>Synth / CC0 Foley Pack · Volume · PixelFX Screen Wipes · Accessibility</small>
+          </button>
         </div>
       </div>
     </section>
@@ -718,10 +723,33 @@
         <select id="sel-set-transition" data-testid="sel-set-transition"></select>
       </div>
 
+      <div class="field-group">
+        <label for="sel-set-audio-mode">Audio Engine Mode (Foley &amp; Music Timbre)</label>
+        <div class="field-row audio-mode-row">
+          <select id="sel-set-audio-mode" data-testid="sel-set-audio-mode">
+            <option value="synth">Zero-Asset Retro Synth (ZzFX + 8-Bit)</option>
+            <option value="cc0_pack">Acoustic CC0 Audio Pack (.wav + Warm RPG)</option>
+          </select>
+          <button id="btn-preview-audio-pack" class="btn btn-mini btn-accent" data-testid="btn-preview-audio-pack">Preview Sound</button>
+        </div>
+      </div>
+
       <div class="settings-footer">
         <button id="btn-reset-profile" class="btn btn-ghost" data-testid="btn-reset-profile">Reset Hero &amp; Settings</button>
         <button id="btn-settings-done" class="btn btn-primary" data-testid="btn-settings-done">Save &amp; Close</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Chronicles Hall of Fame & Trophy Codex Modal -->
+  <div id="trophy-modal" class="reward-modal hidden" data-testid="trophy-modal" role="dialog" aria-modal="true" aria-labelledby="trophy-modal-title">
+    <div class="reward-card trophy-modal-card">
+      <div class="panel-header">
+        <h2 id="trophy-modal-title">Chronicles Hall of Fame &amp; Trophies</h2>
+        <button id="btn-close-trophies" class="btn btn-mini" data-testid="btn-close-trophies" aria-label="Close Trophies">✕</button>
+      </div>
+      <div id="chronicles-stats-grid" class="stats-grid" data-testid="chronicles-stats-grid"></div>
+      <div id="trophy-grid" class="trophy-grid" data-testid="trophy-grid"></div>
     </div>
   </div>
 

@@ -27,7 +27,7 @@ import { MusicEngine, trackIdForContext } from "./engine/music-engine.js";
 import { StudioStage, ArenaStage } from "./engine/stage.js";
 import { exportMoveBundleZip, buildContactSheetPNG, renderMoveFrames } from "./studio/exporter.js";
 import { generateOklchRamp } from "./studio/palette-lab.js";
-import { encodeBuildToken, decodeBuildToken, decodeMoveToken } from "./share/grimoire-codec.js";
+import { encodeBuildToken, decodeBuildToken, decodeMoveToken, encodeCampaignToken, decodeCampaignToken } from "./share/grimoire-codec.js";
 import { loadAppState, saveAppState, resetAppState, TRANSITION_STYLES } from "./share/settings.js";
 import { TransitionController } from "./engine/transitions.js";
 import { TitleStage, CharacterPreviewStage } from "./engine/title-stage.js";
@@ -49,7 +49,8 @@ import {
   cardRarityForRecipe,
   rollBoosterPack,
 } from "./game/deck-system.js";
-import { GauntletRun } from "./game/gauntlet.js";
+import { GauntletRun, getDailySeed, buildDailyFloors } from "./game/gauntlet.js";
+import { createDefaultDmRoom, createDefaultDmCampaign, normalizeDmCampaign, compileDmCampaignToFloors } from "./game/dm-campaign.js";
 import { CombatEncounter } from "./game/combat-loop.js";
 import { FAMILIAR_CATALOG, FAMILIAR_LIST, CLASS_DEFAULT_FAMILIAR } from "./game/party-hazards.js";
 
@@ -86,6 +87,8 @@ let compiledCurrent = compileRecipe(currentRecipe);
 
 let gauntlet = new GauntletRun(101);
 let metamagicDeck = new MetamagicDeck(STARTER_DECK_IDS);
+let dmCampaign = createDefaultDmCampaign();
+let dmSelectedRoom = 0;
 let encounter = null;
 let ghostBuild = null;
 let pendingAdvantage = false;
@@ -520,7 +523,8 @@ function runInBrowserAudit(compiled) {
 
 // ==================== ARENA / D&D GAUNTLET & METAMAGIC DECK ====================
 function syncLevelMusic() {
-  const trackId = trackIdForContext(activeMode, gauntlet.currentFloor?.floor ?? 1, !!ghostBuild, inCampfire);
+  const modeForMusic = activeMode === "dm" ? "studio" : activeMode;
+  const trackId = trackIdForContext(modeForMusic, gauntlet.currentFloor?.floor ?? 1, !!ghostBuild, inCampfire);
   music.setTrack(trackId);
   const track = music.getCurrentTrack();
   const badge = $("now-playing-badge");
@@ -564,7 +568,7 @@ function renderMetamagicHand() {
 function openCampfireEncounter(floorNum) {
   inCampfire = true;
   syncLevelMusic();
-  const enc = pickEncounterForFloor(floorNum);
+  const enc = gauntlet.customCampfires?.[gauntlet.floorIndex] ?? pickEncounterForFloor(floorNum);
   const modal = $("dnd-encounter-modal");
   $("dnd-enc-title").textContent = enc.title;
   $("dnd-enc-story").textContent = enc.story;
@@ -708,6 +712,22 @@ function renderGauntletHeader() {
   }).join("");
   const f = gauntlet.currentFloor;
   $("arena-floor-title").textContent = ghostBuild ? `Ghost Duel: ${ghostBuild.heroName}` : `Floor ${f.floor}: ${f.title}`;
+
+  const badge = $("run-mode-badge");
+  if (badge) {
+    if (ghostBuild) {
+      badge.textContent = "GHOST DUEL";
+      badge.classList.remove("hidden");
+    } else if (gauntlet.isDaily) {
+      badge.textContent = `DAILY ${gauntlet.dailyLabel}`;
+      badge.classList.remove("hidden");
+    } else if (gauntlet.campaignTitle) {
+      badge.textContent = `DM: ${gauntlet.campaignTitle}`;
+      badge.classList.remove("hidden");
+    } else {
+      badge.classList.add("hidden");
+    }
+  }
 }
 
 function renderArenaMoveCards() {
@@ -882,6 +902,7 @@ function bindArenaEvents() {
     gauntlet = new GauntletRun(Math.floor(Math.random() * 9000) + 100);
     startEncounter(null);
   });
+  $("btn-daily-run")?.addEventListener("click", startDailyRun);
   $("btn-next-floor").addEventListener("click", () => {
     $("reward-modal").classList.add("hidden");
     if (ghostBuild) {
@@ -1189,6 +1210,8 @@ function initCharacterAndTitle() {
   $("menu-character").addEventListener("click", () => navigateTo("character"));
   $("menu-forge").addEventListener("click", () => navigateTo("studio"));
   $("menu-codex").addEventListener("click", () => navigateTo("codex"));
+  $("menu-daily-run")?.addEventListener("click", () => startDailyRun(true));
+  $("menu-dm-studio")?.addEventListener("click", () => navigateTo("dm"));
   $("menu-ghost-duel").addEventListener("click", () => {
     const ghostMoves = [STARTER_RECIPES[4], STARTER_RECIPES[1], STARTER_RECIPES[5], STARTER_RECIPES[2]];
     navigateTo("arena", () => {
@@ -1309,9 +1332,185 @@ function initSettingsModal() {
   });
 }
 
+// ==================== DUNGEON MASTER STUDIO & DAILY SEED RUN ====================
+function startDailyRun(shouldNavigate = false) {
+  const daily = buildDailyFloors();
+  carryOverHp = null;
+  pendingAdvantage = false;
+  metamagicDeck = new MetamagicDeck(STARTER_DECK_IDS);
+  gauntlet = new GauntletRun(daily.seed, {
+    floors: daily.floors,
+    isDaily: true,
+    dailyLabel: daily.label,
+  });
+  const launch = () => {
+    startEncounter(null);
+    showToast(`Started Daily Gauntlet (${daily.label})!`);
+  };
+  if (shouldNavigate || activeMode !== "arena") {
+    navigateTo("arena", launch);
+  } else {
+    launch();
+  }
+}
+
+function startDmCampaign(campaign, { transition = true } = {}) {
+  dmCampaign = normalizeDmCampaign(campaign);
+  const compiled = compileDmCampaignToFloors(dmCampaign);
+  carryOverHp = null;
+  pendingAdvantage = false;
+  metamagicDeck = new MetamagicDeck(STARTER_DECK_IDS);
+  gauntlet = new GauntletRun(777, {
+    floors: compiled.floors,
+    campaignTitle: compiled.campaignTitle,
+    customCampfires: compiled.customCampfires,
+  });
+  const launch = () => {
+    startEncounter(null);
+    showToast(`Launching DM Campaign: ${compiled.campaignTitle}`);
+  };
+  if (transition && activeMode !== "arena") {
+    navigateTo("arena", launch);
+  } else {
+    switchModeImmediate("arena");
+    launch();
+  }
+}
+
+function renderDmStudio() {
+  if (!$("view-dm")) return;
+  dmCampaign = normalizeDmCampaign(dmCampaign);
+  dmSelectedRoom = Math.max(0, Math.min(dmCampaign.rooms.length - 1, dmSelectedRoom));
+  const room = dmCampaign.rooms[dmSelectedRoom];
+
+  $("inp-dm-title").value = dmCampaign.title;
+  $("inp-dm-author").value = dmCampaign.author;
+  $("dm-room-heading").textContent = `Room ${dmSelectedRoom + 1} of ${dmCampaign.rooms.length} Editor`;
+
+  $("dm-room-tabs").innerHTML = dmCampaign.rooms
+    .map(
+      (r, idx) =>
+        `<button class="btn dm-room-btn ${idx === dmSelectedRoom ? "active" : ""}" data-dm-room="${idx}" data-testid="dm-room-tab-${idx}">R${idx + 1}: ${r.title}</button>`
+    )
+    .join("");
+  $("dm-room-tabs").querySelectorAll("button").forEach((b) => {
+    b.addEventListener("click", () => {
+      dmSelectedRoom = Number(b.dataset.dmRoom);
+      renderDmStudio();
+    });
+  });
+
+  $("btn-dm-add-room").disabled = dmCampaign.rooms.length >= 5;
+  $("btn-dm-del-room").disabled = dmCampaign.rooms.length <= 3;
+
+  $("inp-dm-room-title").value = room.title;
+  $("sel-dm-backdrop").value = room.backdrop;
+  $("sel-dm-weather").value = room.weather;
+  $("sel-dm-hazard").value = room.startingHazard;
+  $("inp-dm-enemy-name").value = room.enemyName;
+  $("inp-dm-enemy-hp").value = String(room.enemyHp);
+  $("sel-dm-enemy-weapon").value = room.enemyWeapon;
+  $("sel-dm-move-preset").value = room.enemyMoveRecipe?.id ?? STARTER_RECIPES[0].id;
+  $("chk-dm-phase2").checked = !!room.phase2Enabled;
+  $("inp-dm-enc-title").value = room.campfire.title;
+  $("inp-dm-enc-story").value = room.campfire.story;
+  $("sel-dm-enc-stat").value = room.campfire.stat;
+  $("inp-dm-enc-dc").value = String(room.campfire.dc);
+
+  $("dm-tint-swatches").querySelectorAll(".tint-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.tint.toLowerCase() === room.enemyTint.toLowerCase());
+  });
+}
+
+function initDmStudio() {
+  $("sel-dm-weather").innerHTML =
+    `<option value="none">None</option>` +
+    ROLES.weather.map((w) => `<option value="${w}">${w.replace("weather/", "")}</option>`).join("");
+  $("sel-dm-enemy-weapon").innerHTML = WEAPONS.map((w) => `<option value="${w}">${w === "none" ? "Barehanded" : w}</option>`).join("");
+  $("sel-dm-move-preset").innerHTML = STARTER_RECIPES.map((r) => `<option value="${r.id}">${r.name}</option>`).join("");
+
+  $("dm-tint-swatches").innerHTML = ARMOR_TINTS.map(
+    (hexCol) => `<button class="tint-btn" data-tint="${hexCol}" style="background:${hexCol}" aria-label="Select enemy armor tint ${hexCol}"></button>`
+  ).join("");
+  $("dm-tint-swatches").querySelectorAll(".tint-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      dmCampaign.rooms[dmSelectedRoom].enemyTint = b.dataset.tint;
+      renderDmStudio();
+    });
+  });
+
+  $("inp-dm-title").addEventListener("input", (e) => {
+    dmCampaign.title = e.target.value || "Custom Dungeon";
+  });
+  $("inp-dm-author").addEventListener("input", (e) => {
+    dmCampaign.author = e.target.value || "Dungeon Master";
+  });
+
+  $("btn-dm-add-room").addEventListener("click", () => {
+    if (dmCampaign.rooms.length >= 5) return;
+    dmCampaign.rooms.push(createDefaultDmRoom(dmCampaign.rooms.length));
+    dmSelectedRoom = dmCampaign.rooms.length - 1;
+    renderDmStudio();
+  });
+  $("btn-dm-del-room").addEventListener("click", () => {
+    if (dmCampaign.rooms.length <= 3) return;
+    dmCampaign.rooms.splice(dmSelectedRoom, 1);
+    dmSelectedRoom = Math.max(0, Math.min(dmSelectedRoom, dmCampaign.rooms.length - 1));
+    renderDmStudio();
+  });
+
+  const curRoom = () => dmCampaign.rooms[dmSelectedRoom];
+  $("inp-dm-room-title").addEventListener("input", (e) => {
+    curRoom().title = e.target.value || `Room ${dmSelectedRoom + 1}`;
+    const tabBtn = $("dm-room-tabs").querySelector(`[data-dm-room="${dmSelectedRoom}"]`);
+    if (tabBtn) tabBtn.textContent = `R${dmSelectedRoom + 1}: ${curRoom().title}`;
+  });
+  $("sel-dm-backdrop").addEventListener("change", (e) => { curRoom().backdrop = e.target.value; });
+  $("sel-dm-weather").addEventListener("change", (e) => { curRoom().weather = e.target.value; });
+  $("sel-dm-hazard").addEventListener("change", (e) => { curRoom().startingHazard = e.target.value; });
+  $("inp-dm-enemy-name").addEventListener("input", (e) => { curRoom().enemyName = e.target.value || "Guardian"; });
+  $("inp-dm-enemy-hp").addEventListener("change", (e) => {
+    curRoom().enemyHp = Math.min(500, Math.max(80, Number(e.target.value) || 180));
+    e.target.value = String(curRoom().enemyHp);
+  });
+  $("sel-dm-enemy-weapon").addEventListener("change", (e) => { curRoom().enemyWeapon = e.target.value; });
+  $("sel-dm-move-preset").addEventListener("change", (e) => {
+    const found = STARTER_RECIPES.find((r) => r.id === e.target.value);
+    if (found) curRoom().enemyMoveRecipe = structuredClone(found);
+  });
+  $("btn-dm-import-forge").addEventListener("click", () => {
+    curRoom().enemyMoveRecipe = structuredClone(currentRecipe);
+    showToast(`Assigned forged spell "${currentRecipe.name}" to Room ${dmSelectedRoom + 1}!`);
+  });
+  $("chk-dm-phase2").addEventListener("change", (e) => { curRoom().phase2Enabled = e.target.checked; });
+  $("inp-dm-enc-title").addEventListener("input", (e) => { curRoom().campfire.title = e.target.value || "Shrine"; });
+  $("inp-dm-enc-story").addEventListener("input", (e) => { curRoom().campfire.story = e.target.value || ""; });
+  $("sel-dm-enc-stat").addEventListener("change", (e) => { curRoom().campfire.stat = e.target.value; });
+  $("inp-dm-enc-dc").addEventListener("change", (e) => {
+    curRoom().campfire.dc = Math.min(20, Math.max(6, Number(e.target.value) || 12));
+    e.target.value = String(curRoom().campfire.dc);
+  });
+
+  $("btn-dm-playtest").addEventListener("click", () => startDmCampaign(dmCampaign));
+  $("btn-dm-share").addEventListener("click", async () => {
+    dmCampaign = normalizeDmCampaign(dmCampaign);
+    const token = encodeCampaignToken(dmCampaign);
+    const url = `${window.location.origin}${window.location.pathname}#campaign=${token}`;
+    window.history.replaceState(null, "", `#campaign=${token}`);
+    try {
+      await navigator.clipboard?.writeText(url);
+      showToast("Copied shareable #campaign URL to clipboard!");
+    } catch {
+      showToast("Updated URL hash with #campaign adventure!");
+    }
+  });
+
+  renderDmStudio();
+}
+
 // ==================== MODE ROUTING, TRANSITIONS, PWA & MAIN LOOP ====================
 function switchModeImmediate(mode) {
-  if (!["title", "studio", "arena", "character", "codex"].includes(mode)) return;
+  if (!["title", "studio", "arena", "character", "codex", "dm"].includes(mode)) return;
   activeMode = mode;
   document.querySelectorAll(".tab-btn, .mob-tab-btn").forEach((b) => {
     const on = b.dataset.mode === mode;
@@ -1366,7 +1565,7 @@ function finishBootScreen() {
 function runBootSequence() {
   const params = new URLSearchParams(window.location.search);
   const hash = window.location.hash || "";
-  const deepLink = params.has("mode") || params.has("skipTitle") || hash.startsWith("#grimoire=") || hash.startsWith("#move=");
+  const deepLink = params.has("mode") || params.has("skipTitle") || hash.startsWith("#grimoire=") || hash.startsWith("#move=") || hash.startsWith("#campaign=");
   if (deepLink || settings.reducedMotion) {
     $("boot-screen")?.classList.add("hidden");
     bootFinished = true;
@@ -1396,11 +1595,19 @@ function runBootSequence() {
 
 function checkUrlParamsAndHash() {
   const modeParam = new URLSearchParams(window.location.search).get("mode");
-  if (modeParam && ["title", "studio", "arena", "character", "codex"].includes(modeParam)) {
+  if (modeParam && ["title", "studio", "arena", "character", "codex", "dm"].includes(modeParam)) {
     switchModeImmediate(modeParam);
   }
   const hash = window.location.hash || "";
-  if (hash.startsWith("#grimoire=")) {
+  if (hash.startsWith("#campaign=")) {
+    try {
+      const decoded = decodeCampaignToken(hash.slice(10));
+      startDmCampaign(decoded, { transition: false });
+      showToast(`Loaded shared DM Campaign: ${decoded.title}`);
+    } catch {
+      // Ignore malformed hash
+    }
+  } else if (hash.startsWith("#grimoire=")) {
     try {
       const decoded = decodeBuildToken(hash.slice(10));
       grimoire = decoded.moves.slice(0, 4);
@@ -1534,6 +1741,7 @@ populateStudioDropdowns();
 bindStudioEvents();
 bindArenaEvents();
 initCodex();
+initDmStudio();
 initCharacterAndTitle();
 initSettingsModal();
 syncStudioControlsFromRecipe();
@@ -1552,6 +1760,8 @@ window.__CHROMAFORGE__ = {
   getEncounter: () => encounter,
   getCurrentRecipe: () => currentRecipe,
   getGrimoire: () => grimoire,
+  getDmCampaign: () => dmCampaign,
+  getGauntlet: () => gauntlet,
   getHeroProfile: () => heroProfile,
   getSettings: () => settings,
   getLastRoll: () => encounter?.lastRoll ?? null,

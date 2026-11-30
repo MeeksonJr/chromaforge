@@ -285,10 +285,78 @@ export const GAUNTLET_FLOORS = [
   },
 ];
 
+export function getDailySeed(date = new Date()) {
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(date.getUTCDate()).padStart(2, "0");
+  return {
+    seed: Number(`${y}${m}${d}`),
+    label: `${y}-${m}-${d}`,
+  };
+}
+
+const DAILY_WEATHERS = [
+  "weather/fireflies",
+  "weather/blizzard",
+  "weather/storm",
+  "weather/rain",
+  "weather/aurora",
+  "weather/cherry-blossoms",
+];
+const DAILY_BACKDROPS = ["ground", "sky", "dark"];
+const DAILY_PREFIXES = ["Astral", "Ashen", "Crystalline", "Voltaic", "Blighted", "Eclipse"];
+const DAILY_HAZARDS = ["toxic_puddle", "fire_ring", "ice_spikes"];
+
+export function buildDailyFloors(date = new Date()) {
+  const { seed, label } = getDailySeed(date);
+  ROT.RNG.setSeed(seed);
+
+  const floors = GAUNTLET_FLOORS.map((fl, idx) => {
+    const weather = DAILY_WEATHERS[Math.floor(ROT.RNG.getUniform() * DAILY_WEATHERS.length)];
+    const backdrop = DAILY_BACKDROPS[Math.floor(ROT.RNG.getUniform() * DAILY_BACKDROPS.length)];
+    const prefix = DAILY_PREFIXES[Math.floor(ROT.RNG.getUniform() * DAILY_PREFIXES.length)];
+    const hpDelta = Math.round(ROT.RNG.getUniform() * 35) - 10;
+    const baseHp = fl.enemy.maxHp + hpDelta;
+    const clonedMoves = fl.enemy.moves.map((m) => normalizeRecipe(structuredClone(m)));
+
+    const clonedEnemy = {
+      ...structuredClone(fl.enemy),
+      name: `${prefix} ${fl.enemy.name}`,
+      maxHp: Math.max(120, baseHp),
+      moves: clonedMoves,
+    };
+    if (idx === 1 || idx === 3) {
+      const hId = DAILY_HAZARDS[Math.floor(ROT.RNG.getUniform() * DAILY_HAZARDS.length)];
+      clonedEnemy.startingHazard = { id: hId, x: 268, owner: "enemy" };
+    }
+    if (fl.enemy.phase2) {
+      clonedEnemy.phase2 = {
+        ...structuredClone(fl.enemy.phase2),
+        bonusMoves: fl.enemy.phase2.bonusMoves.map((m) => normalizeRecipe(structuredClone(m))),
+      };
+    }
+
+    return {
+      ...fl,
+      title: `${fl.title} (Daily ${label})`,
+      backdrop,
+      weather,
+      enemy: clonedEnemy,
+    };
+  });
+
+  return { seed, label, floors };
+}
+
 export class GauntletRun {
-  constructor(seed = 101) {
+  constructor(seed = 101, opts = {}) {
     this.seed = seed;
     ROT.RNG.setSeed(seed);
+    this.floors = Array.isArray(opts.floors) && opts.floors.length ? opts.floors : GAUNTLET_FLOORS;
+    this.campaignTitle = opts.campaignTitle ?? null;
+    this.isDaily = !!opts.isDaily;
+    this.dailyLabel = opts.dailyLabel ?? null;
+    this.customCampfires = opts.customCampfires ?? null;
     this.floorIndex = 0;
     this.unlockedRunes = new Set([
       "arcane/spell-charge",
@@ -315,11 +383,11 @@ export class GauntletRun {
   }
 
   get currentFloor() {
-    return GAUNTLET_FLOORS[Math.min(this.floorIndex, GAUNTLET_FLOORS.length - 1)];
+    return this.floors[Math.min(this.floorIndex, this.floors.length - 1)];
   }
 
   get totalFloors() {
-    return GAUNTLET_FLOORS.length;
+    return this.floors.length;
   }
 
   /**
@@ -351,7 +419,7 @@ export class GauntletRun {
   }
 
   advanceFloor() {
-    if (this.floorIndex < GAUNTLET_FLOORS.length - 1) {
+    if (this.floorIndex < this.floors.length - 1) {
       this.floorIndex++;
       return true;
     }

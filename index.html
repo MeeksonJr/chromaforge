@@ -51,6 +51,7 @@
       <button id="tab-character" class="tab-btn" role="tab" aria-selected="false" aria-controls="view-character" data-mode="character" data-testid="tab-character">Hero</button>
       <button id="tab-studio" class="tab-btn" role="tab" aria-selected="false" aria-controls="view-studio" data-mode="studio" data-testid="tab-studio">Move Forge</button>
       <button id="tab-codex" class="tab-btn" role="tab" aria-selected="false" aria-controls="view-codex" data-mode="codex" data-testid="tab-codex">244 Codex</button>
+      <button id="tab-dm" class="tab-btn" role="tab" aria-selected="false" aria-controls="view-dm" data-mode="dm" data-testid="tab-dm">DM Studio</button>
     </nav>
 
     <div class="topbar-controls">
@@ -103,6 +104,10 @@
             <strong>✦ 244 Effect Codex</strong>
             <small>Inspect, Recolor &amp; Remix Every PixelFX Effect</small>
           </button>
+          <div class="title-menu-row">
+            <button id="menu-daily-run" class="btn btn-accent" data-testid="menu-daily-run">Daily Seed Run</button>
+            <button id="menu-dm-studio" class="btn btn-ghost" data-testid="menu-dm-studio">DM Campaign Studio</button>
+          </div>
           <div class="title-menu-row">
             <button id="menu-ghost-duel" class="btn btn-accent" data-testid="menu-ghost-duel">Ghost Duel</button>
             <button id="menu-settings" class="btn btn-ghost" data-testid="menu-settings">Settings &amp; Transitions</button>
@@ -377,7 +382,9 @@
         <div class="gauntlet-header">
           <div id="gauntlet-nodes" class="gauntlet-nodes" data-testid="gauntlet-nodes" aria-label="Gauntlet floor progress"></div>
           <div class="arena-meta-actions">
+            <span id="run-mode-badge" class="pill hidden" data-testid="run-mode-badge">DAILY</span>
             <span id="arena-floor-title" class="floor-title" data-testid="arena-floor-title">Floor 1</span>
+            <button id="btn-daily-run" class="btn btn-mini btn-accent" data-testid="btn-daily-run">Daily Seed</button>
             <button id="btn-restart-run" class="btn btn-ghost" data-testid="btn-restart-run">New Run</button>
           </div>
         </div>
@@ -524,6 +531,146 @@
             </div>
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- ==================== MODE 5: DUNGEON MASTER CAMPAIGN STUDIO ==================== -->
+    <section id="view-dm" class="view" role="tabpanel" aria-labelledby="tab-dm">
+      <div class="dm-shell">
+        <aside class="panel dm-sidebar" aria-label="DM Campaign Overview and Rooms">
+          <div class="panel-header">
+            <h2>DM Campaign Studio</h2>
+          </div>
+
+          <div class="stage-card">
+            <div class="stage-card-title"><span>Campaign Meta</span></div>
+            <div class="field-group">
+              <label for="inp-dm-title">Campaign Title</label>
+              <input id="inp-dm-title" data-testid="inp-dm-title" type="text" maxlength="42" />
+            </div>
+            <div class="field-group">
+              <label for="inp-dm-author">Dungeon Master</label>
+              <input id="inp-dm-author" data-testid="inp-dm-author" type="text" maxlength="32" />
+            </div>
+          </div>
+
+          <div class="stage-card">
+            <div class="stage-card-title">
+              <span>Dungeon Rooms (3–5)</span>
+              <div class="deck-bar-actions">
+                <button id="btn-dm-add-room" class="btn btn-mini" data-testid="btn-dm-add-room">+ Room</button>
+                <button id="btn-dm-del-room" class="btn btn-mini" data-testid="btn-dm-del-room">- Room</button>
+              </div>
+            </div>
+            <div id="dm-room-tabs" class="dm-room-tabs" data-testid="dm-room-tabs"></div>
+          </div>
+
+          <div class="stage-card dm-actions">
+            <button id="btn-dm-playtest" class="btn btn-primary full-w" data-testid="btn-dm-playtest">Playtest Campaign in Arena →</button>
+            <button id="btn-dm-share" class="btn btn-accent full-w" data-testid="btn-dm-share">Share #campaign URL</button>
+          </div>
+        </aside>
+
+        <section class="panel dm-editor" aria-label="Selected Room Configuration">
+          <div class="panel-header">
+            <h2 id="dm-room-heading">Room 1 Editor</h2>
+          </div>
+
+          <div class="stage-card">
+            <div class="stage-card-title"><span>Atmosphere &amp; Battlefield</span></div>
+            <div class="field-row">
+              <div class="field-group">
+                <label for="inp-dm-room-title">Room Title</label>
+                <input id="inp-dm-room-title" data-testid="inp-dm-room-title" type="text" maxlength="40" />
+              </div>
+              <div class="field-group">
+                <label for="sel-dm-backdrop">Backdrop</label>
+                <select id="sel-dm-backdrop" data-testid="sel-dm-backdrop">
+                  <option value="ground">Stone Ground</option>
+                  <option value="sky">Night Sky</option>
+                  <option value="dark">Dark Void</option>
+                  <option value="light">Light Paper</option>
+                </select>
+              </div>
+            </div>
+            <div class="field-row">
+              <div class="field-group">
+                <label for="sel-dm-weather">Weather (pixelfx)</label>
+                <select id="sel-dm-weather" data-testid="sel-dm-weather"></select>
+              </div>
+              <div class="field-group">
+                <label for="sel-dm-hazard">Starting Floor Hazard</label>
+                <select id="sel-dm-hazard" data-testid="sel-dm-hazard">
+                  <option value="none">None</option>
+                  <option value="toxic_puddle">Toxic Puddle</option>
+                  <option value="fire_ring">Scorch Ring</option>
+                  <option value="ice_spikes">Glacial Spikes</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="stage-card">
+            <div class="stage-card-title"><span>Room Guardian &amp; Move Recipe</span></div>
+            <div class="field-row">
+              <div class="field-group">
+                <label for="inp-dm-enemy-name">Enemy Name</label>
+                <input id="inp-dm-enemy-name" data-testid="inp-dm-enemy-name" type="text" maxlength="36" />
+              </div>
+              <div class="field-group">
+                <label for="inp-dm-enemy-hp">Enemy Max HP (80–500)</label>
+                <input id="inp-dm-enemy-hp" data-testid="inp-dm-enemy-hp" type="number" min="80" max="500" step="10" />
+              </div>
+            </div>
+            <div class="field-row">
+              <div class="field-group">
+                <label for="sel-dm-enemy-weapon">Enemy Weapon</label>
+                <select id="sel-dm-enemy-weapon" data-testid="sel-dm-enemy-weapon"></select>
+              </div>
+              <div class="field-group">
+                <label for="sel-dm-move-preset">Signature Move</label>
+                <select id="sel-dm-move-preset" data-testid="sel-dm-move-preset"></select>
+              </div>
+            </div>
+            <div class="field-group">
+              <label>Enemy Armor Tint</label>
+              <div id="dm-tint-swatches" class="tint-swatches" data-testid="dm-tint-swatches"></div>
+            </div>
+            <div class="field-row">
+              <button id="btn-dm-import-forge" class="btn btn-ghost" data-testid="btn-dm-import-forge">Use Current Move Forge Spell</button>
+              <label class="inline-check" for="chk-dm-phase2"><input type="checkbox" id="chk-dm-phase2" data-testid="chk-dm-phase2" /> Enable 50% HP Phase II Boss Awakening</label>
+            </div>
+          </div>
+
+          <div class="stage-card">
+            <div class="stage-card-title"><span>Post-Room D&amp;D Campfire Check</span></div>
+            <div class="field-group">
+              <label for="inp-dm-enc-title">Encounter Title</label>
+              <input id="inp-dm-enc-title" data-testid="inp-dm-enc-title" type="text" maxlength="42" />
+            </div>
+            <div class="field-group">
+              <label for="inp-dm-enc-story">Story Prompt</label>
+              <input id="inp-dm-enc-story" data-testid="inp-dm-enc-story" type="text" maxlength="220" />
+            </div>
+            <div class="field-row">
+              <div class="field-group">
+                <label for="sel-dm-enc-stat">Check Stat</label>
+                <select id="sel-dm-enc-stat" data-testid="sel-dm-enc-stat">
+                  <option value="str">STR</option>
+                  <option value="dex">DEX</option>
+                  <option value="int">INT</option>
+                  <option value="wis">WIS</option>
+                  <option value="con">CON</option>
+                  <option value="cha">CHA</option>
+                </select>
+              </div>
+              <div class="field-group">
+                <label for="inp-dm-enc-dc">Difficulty Class (DC 6–20)</label>
+                <input id="inp-dm-enc-dc" data-testid="inp-dm-enc-dc" type="number" min="6" max="20" />
+              </div>
+            </div>
+          </div>
+        </section>
       </div>
     </section>
   </main>

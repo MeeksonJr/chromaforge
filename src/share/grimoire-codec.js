@@ -2,6 +2,7 @@
 
 import { deflateSync, inflateSync, strToU8, strFromU8 } from "fflate";
 import { normalizeRecipe } from "../engine/recipe.js";
+import { normalizeDmCampaign } from "../game/dm-campaign.js";
 
 function toBase64Url(bytes) {
   let bin = "";
@@ -62,4 +63,20 @@ export function decodeBuildToken(token) {
     };
   }
   throw new Error("Invalid ChromaForge grimoire token");
+}
+
+export function encodeCampaignToken(campaign) {
+  return encodeGrimoire({
+    v: 1,
+    kind: "campaign",
+    campaign: normalizeDmCampaign(campaign),
+  });
+}
+
+export function decodeCampaignToken(token) {
+  const data = decodeGrimoire(token);
+  if (data?.kind === "campaign" && data.campaign) {
+    return normalizeDmCampaign(data.campaign);
+  }
+  throw new Error("Invalid ChromaForge campaign token");
 }

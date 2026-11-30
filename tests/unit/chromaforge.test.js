@@ -11,7 +11,7 @@ import { LEVEL_TRACKS, trackIdForContext } from "../../src/engine/music-engine.j
 import { MetamagicDeck, applyMetamagicToRecipe, rollBoosterPack, cardRarityForRecipe } from "../../src/game/deck-system.js";
 import { exportMoveBundleZip } from "../../src/studio/exporter.js";
 import { generateOklchRamp, blendPalettes } from "../../src/studio/palette-lab.js";
-import { encodeBuildToken, decodeBuildToken, encodeMoveToken, decodeMoveToken } from "../../src/share/grimoire-codec.js";
+import { encodeBuildToken, decodeBuildToken, encodeMoveToken, decodeMoveToken, encodeCampaignToken, decodeCampaignToken } from "../../src/share/grimoire-codec.js";
 import { evaluateElementalCombo, CombatEncounter } from "../../src/game/combat-loop.js";
 import { ArenaStage, StudioStage } from "../../src/engine/stage.js";
 import { TransitionController } from "../../src/engine/transitions.js";
@@ -26,8 +26,9 @@ import {
   resolveEncounterChoice,
 } from "../../src/game/rpg-system.js";
 import { TRANSITION_STYLES } from "../../src/share/settings.js";
-import { GAUNTLET_FLOORS } from "../../src/game/gauntlet.js";
+import { GAUNTLET_FLOORS, GauntletRun, getDailySeed, buildDailyFloors } from "../../src/game/gauntlet.js";
 import { FamiliarCompanion, FloorHazard } from "../../src/game/party-hazards.js";
+import { createDefaultDmCampaign, compileDmCampaignToFloors } from "../../src/game/dm-campaign.js";
 
 describe("ChromaForge Core Determinism & Recipe Compiler", () => {
   it("produces byte-identical Uint32Array color & light buffers for the same seed", () => {
@@ -446,5 +447,52 @@ describe("Milestone 2C: Familiars, Floor Hazards & 2-Phase Boss Transformations"
       enc.step(1 / 30);
       enc.render();
     }
+  });
+});
+
+describe("Milestone 2D: DM Campaign Studio, #campaign= Codec & Daily Seeded Gauntlet", () => {
+  it("generates deterministic YYYYMMDD daily seeds and daily gauntlet floors", () => {
+    const d1 = new Date("2026-11-29T12:00:00Z");
+    const d2 = new Date("2026-12-01T12:00:00Z");
+    expect(getDailySeed(d1)).toEqual({ seed: 20261129, label: "2026-11-29" });
+
+    const runA = buildDailyFloors(d1);
+    const runB = buildDailyFloors(d1);
+    const runOther = buildDailyFloors(d2);
+
+    expect(runA.floors).toHaveLength(5);
+    expect(runA.floors.map((f) => f.enemy.name)).toEqual(runB.floors.map((f) => f.enemy.name));
+    expect(runA.floors.map((f) => f.weather)).toEqual(runB.floors.map((f) => f.weather));
+    expect(runA.floors.map((f) => f.enemy.name)).not.toEqual(runOther.floors.map((f) => f.enemy.name));
+  });
+
+  it("losslessly encodes/decodes #campaign= tokens and compiles playable Gauntlet floors", () => {
+    const dm = createDefaultDmCampaign();
+    dm.title = "Obsidian Crypt";
+    dm.rooms[0].enemyName = "Crypt Sentinel";
+    dm.rooms[0].enemyHp = 240;
+
+    const token = encodeCampaignToken(dm);
+    const decoded = decodeCampaignToken(token);
+    expect(decoded.title).toBe("Obsidian Crypt");
+    expect(decoded.rooms).toHaveLength(3);
+    expect(decoded.rooms[0].enemyName).toBe("Crypt Sentinel");
+    expect(decoded.rooms[0].enemyHp).toBe(240);
+
+    const compiled = compileDmCampaignToFloors(decoded);
+    const customRun = new GauntletRun(777, {
+      floors: compiled.floors,
+      campaignTitle: compiled.campaignTitle,
+      customCampfires: compiled.customCampfires,
+    });
+    expect(customRun.totalFloors).toBe(3);
+
+    const enc = new CombatEncounter({
+      stage: new ArenaStage(),
+      heroMoves: STARTER_RECIPES.slice(0, 4),
+      floorData: customRun.currentFloor,
+    });
+    expect(enc.enemy.name).toBe("Crypt Sentinel");
+    expect(enc.enemy.maxHp).toBe(240);
   });
 });

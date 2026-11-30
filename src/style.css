@@ -1566,3 +1566,53 @@ canvas {
     scroll-behavior: auto !important;
   }
 }
+
+/* ==================== DUNGEON MASTER CAMPAIGN STUDIO ==================== */
+.dm-shell {
+  max-width: 1120px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: 320px 1fr;
+  gap: 12px;
+  align-items: start;
+}
+
+.dm-room-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dm-room-btn {
+  padding: 6px 10px;
+  font-size: 11px;
+}
+
+.dm-room-btn.active {
+  border-color: var(--accent);
+  background: #1a3140;
+  color: #fff;
+}
+
+.dm-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (max-width: 900px) {
+  .dm-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .dm-shell input,
+  .dm-shell select {
+    font-size: 16px;
+  }
+
+  .dm-actions .btn,
+  .dm-room-btn,
+  #btn-dm-import-forge {
+    min-height: 44px;
+  }
+}

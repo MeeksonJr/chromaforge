@@ -112,6 +112,22 @@ test.describe("ChromaForge End-to-End Verification", () => {
     expect(postHp).toBeLessThan(initialHp);
     await expect(page.getByTestId("arena-dice-readout")).toContainText("d20:");
 
+    // 7. DM Campaign Studio: author custom dungeon, share #campaign= hash, playtest, and switch to Daily Seed Run
+    await page.getByTestId("tab-dm").click();
+    await expect(page.getByTestId("inp-dm-title")).toBeVisible({ timeout: 5000 });
+    await page.getByTestId("inp-dm-title").fill("Obsidian Vault");
+    await page.getByTestId("inp-dm-enemy-name").fill("Starforged Warden");
+    await page.getByTestId("btn-dm-share").click();
+    const campaignHash = await page.evaluate(() => window.location.hash);
+    expect(campaignHash.startsWith("#campaign=")).toBe(true);
+
+    await page.getByTestId("btn-dm-playtest").click();
+    await expect(page.getByTestId("run-mode-badge")).toContainText("Obsidian Vault", { timeout: 5000 });
+    await expect(page.getByTestId("enemy-hud-name")).toHaveText("Starforged Warden");
+
+    await page.getByTestId("btn-daily-run").click();
+    await expect(page.getByTestId("run-mode-badge")).toContainText("DAILY");
+
     expect(pageErrors).toEqual([]);
   });
 
@@ -180,6 +196,13 @@ test.describe("ChromaForge End-to-End Verification", () => {
     await page.waitForTimeout(1400);
     const endVal = Number(await enemyTrack.getAttribute("aria-valuenow"));
     expect(endVal).toBeLessThan(startVal);
+
+    // 7. Navigate back to Title via mobile bottom nav & open DM Campaign Studio (zero overflow + >= 44px CTA)
+    await page.getByTestId("mob-tab-title").tap();
+    await page.getByTestId("menu-dm-studio").tap();
+    await expect(page.getByTestId("btn-dm-playtest")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+    expect((await page.getByTestId("btn-dm-playtest").boundingBox()).height).toBeGreaterThanOrEqual(44);
 
     expect(pageErrors).toEqual([]);
     await context.close();

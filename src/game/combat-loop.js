@@ -3,11 +3,16 @@
 // - Evaluates elemental combo synergies (Wet + Electric = Arc Overload, Frozen + Heavy = Glacial Shatter, Burn + Poison = Blight Blast).
 
 import * as ROT from "rot-js";
-import { CombatantRig } from "../engine/combatant.js";
+import { CombatantRig, FLOOR_Y } from "../engine/combatant.js";
 import { compileRecipe, normalizeRecipe } from "../engine/recipe.js";
 import { analyzeMoveBalance } from "../engine/balancer.js";
 import { getEffect } from "../engine/catalog.js";
-import { FLOOR_Y } from "../engine/combatant.js";
+import {
+  createHeroProfile,
+  computeDerivedStats,
+  applyHeroStatsToBalance,
+  rollD20,
+} from "./rpg-system.js";
 
 const HEAVY_STANCES = new Set(["ground_slam", "overhead_cleave", "scythe_reap"]);
 const HEAVY_WEAPONS = new Set(["hammer", "greatsword", "scythe"]);
@@ -48,25 +53,44 @@ export function evaluateElementalCombo(targetCurrentStatus, incomingRecipe) {
 }
 
 export class CombatEncounter {
-  constructor({ stage, heroMoves, floorData, audioBridge = null, ghostDuel = null, onLog = null, onEnd = null }) {
+  constructor({
+    stage,
+    heroMoves,
+    floorData,
+    heroProfile = null,
+    advantageNext = false,
+    initialHeroHp = null,
+    audioBridge = null,
+    ghostDuel = null,
+    onLog = null,
+    onEnd = null,
+  }) {
     this.stage = stage;
     this.audio = audioBridge;
     this.onLog = onLog;
     this.onEnd = onEnd;
 
+    this.heroProfile = heroProfile ?? createHeroProfile("spellblade");
+    this.derived = computeDerivedStats(this.heroProfile);
+    this.advantageNext = !!advantageNext;
+    this.lastRoll = null;
+
     this.heroMoves = heroMoves.map((m) => normalizeRecipe(m));
-    const firstWeapon = this.heroMoves[0]?.weapon ?? "sword";
+    const firstWeapon = this.heroProfile.weapon ?? this.heroMoves[0]?.weapon ?? "sword";
     this.hero = new CombatantRig({
       id: "hero",
-      name: "ChromaMancer",
+      name: this.heroProfile.name ?? "Kaelen",
       x: 74,
       flip: false,
-      tint: "#4ce8d8",
+      tint: this.heroProfile.tint ?? "#4ce8d8",
       weapon: firstWeapon,
-      twoHanded: this.heroMoves[0]?.twoHanded ?? false,
-      maxHp: 240,
-      maxMana: 100,
+      twoHanded: this.heroProfile.twoHanded ?? false,
+      maxHp: this.derived.maxHp,
+      maxMana: this.derived.maxMana,
     });
+    if (Number.isFinite(initialHeroHp)) {
+      this.hero.hp = Math.max(1, Math.min(this.hero.maxHp, initialHeroHp));
+    }
 
     const enemyCfg = ghostDuel
       ? {
@@ -121,15 +145,23 @@ export class CombatEncounter {
     if (!this.canHeroAct()) return false;
     this.heroGuardT = 1.1;
     this.hero.mana = Math.min(this.hero.maxMana, this.hero.mana + 28);
-    this.stage.addPopup("GUARD +28MP", this.hero.currentX(), FLOOR_Y - 46, "#7cc8ff");
-    this.log("Raised Aegis Guard (+28 Mana, -65% incoming damage for 1.1s).");
+    if (this.derived.guardHeal > 0) {
+      this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + this.derived.guardHeal);
+      const healFx = getEffect("holy/heal");
+      if (healFx) this.stage.spawnEffect(healFx, { x: this.hero.currentX(), y: FLOOR_Y, seed: 8 });
+      this.stage.addPopup(`GUARD +${this.derived.guardHeal}HP`, this.hero.currentX(), FLOOR_Y - 46, "#ffe27a");
+      this.log(`Radiant Bulwark! Guarded (+28 Mana, +${this.derived.guardHeal} HP).`);
+    } else {
+      this.stage.addPopup("GUARD +28MP", this.hero.currentX(), FLOOR_Y - 46, "#7cc8ff");
+      this.log("Raised Aegis Guard (+28 Mana, -65% incoming damage for 1.1s).");
+    }
     return true;
   }
 
   castHeroMove(slotIndex) {
     const recipe = this.heroMoves[slotIndex];
     if (!recipe || !this.canHeroAct()) return { ok: false, reason: "busy" };
-    const bal = analyzeMoveBalance(recipe);
+    const bal = applyHeroStatsToBalance(analyzeMoveBalance(recipe), this.heroProfile, recipe);
     if (this.hero.mana < bal.manaCost) {
       this.stage.addPopup("LOW MANA", this.hero.currentX(), FLOOR_Y - 46, "#ff5a50");
       return { ok: false, reason: "mana" };
@@ -207,6 +239,46 @@ export class CombatEncounter {
     let dmg = bal.baseDamage;
     let interrupted = false;
     let popupColor = "#ffe27a";
+    let isCrit = false;
+    let chilledByPassive = false;
+
+    // Live D&D d20 Roll when the Hero strikes!
+    if (attacker === this.hero) {
+      const isMelee = recipe.delivery.trajectory === "melee_local" || (recipe.weapon && recipe.weapon !== "none" && recipe.weapon !== "bow");
+      const mod = isMelee ? this.derived.meleeBonus : this.derived.spellBonus;
+      const roll = rollD20({ modifier: mod, dc: 10, advantage: this.advantageNext });
+      this.advantageNext = false;
+      this.lastRoll = roll;
+
+      const isNat20 = roll.isNat20 || roll.raw >= this.derived.critMin;
+      isCrit = isNat20;
+      const label = roll.isNat20 ? "NAT 20!" : roll.isNat1 ? "FUMBLE!" : isNat20 ? "CRIT!" : `D20+${mod}`;
+      this.stage.dice?.trigger({
+        finalValue: roll.raw,
+        isNat20,
+        isNat1: roll.isNat1,
+        label,
+        x: 178,
+        y: 52,
+      });
+
+      if (isNat20) {
+        dmg = Math.round(dmg * 1.6);
+        popupColor = "#ffe27a";
+        const sunFx = getEffect("holy/sunburst");
+        if (sunFx) this.stage.spawnEffect(sunFx, { x: defender.currentX(), y: FLOOR_Y - 12, seed: 23 });
+        if (this.derived.chillOnCrit) chilledByPassive = true;
+        this.log(`CRITICAL d20 (${roll.raw} + ${mod} = ${roll.total})! 1.6x damage!`);
+      } else if (roll.isNat1) {
+        dmg = Math.max(8, Math.round(dmg * 0.55));
+        popupColor = "#ff5a50";
+        const smokeFx = getEffect("explosions/smoke-bomb");
+        if (smokeFx) this.stage.spawnEffect(smokeFx, { x: attacker.currentX(), y: FLOOR_Y, seed: 31 });
+        this.log(`ARCANE FUMBLE (Nat 1)! Glancing hit (${dmg} DMG).`);
+      } else {
+        this.log(`d20 Roll: ${roll.raw} ${mod >= 0 ? "+" : ""}${mod} = ${roll.total}`);
+      }
+    }
 
     // Check Wind-Up Interrupt!
     if (defender.state === "windup") {
@@ -228,14 +300,15 @@ export class CombatEncounter {
     // Check Elemental Combo Synergy!
     const combo = evaluateElementalCombo(defender.statusId, recipe);
     if (combo) {
-      dmg = Math.round(dmg * combo.multiplier);
+      const mult = combo.multiplier + (attacker === this.hero ? this.derived.comboBonus : 0);
+      dmg = Math.round(dmg * mult);
       popupColor = combo.color;
       const bonusMod = getEffect(combo.bonusFxId);
       if (bonusMod) {
         this.stage.spawnEffect(bonusMod, { x: defender.currentX(), y: FLOOR_Y, flip: attacker.flip, seed: 19 });
       }
       this.stage.addPopup(combo.comboName, defender.currentX(), FLOOR_Y - 68, combo.color);
-      this.log(`ELEMENTAL COMBO: ${combo.comboName} (${combo.multiplier}x damage)!`);
+      this.log(`ELEMENTAL COMBO: ${combo.comboName} (${mult.toFixed(2)}x damage)!`);
     }
 
     // Guard mitigation
@@ -252,14 +325,20 @@ export class CombatEncounter {
     defender.applyHit({
       push: recipe.hit.push,
       flash: 0.08,
-      skin: recipe.hit.skin,
+      skin: chilledByPassive ? "ice" : recipe.hit.skin,
       skinDur: 3.5,
-      shiver: interrupted ? 0.35 : 0.16,
-      statusFxId: recipe.hit.statusFxId,
+      shiver: interrupted || isCrit ? 0.35 : 0.16,
+      statusFxId: chilledByPassive ? "status/frozen" : recipe.hit.statusFxId,
     });
 
+    // Void Warlock Soul Siphon passive
+    if (attacker === this.hero && this.derived.lifesteal > 0 && dmg > 0) {
+      const siphon = Math.max(2, Math.round(dmg * this.derived.lifesteal));
+      this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + siphon);
+    }
+
     this.stage.triggerHitStop(
-      interrupted ? Math.min(0.26, recipe.hit.stop + 0.07) : recipe.hit.stop,
+      interrupted || isCrit ? Math.min(0.26, recipe.hit.stop + 0.07) : recipe.hit.stop,
       recipe.hit.shake,
       recipe.hit.amp
     );

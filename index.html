@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#0b0a12" />
-  <meta name="description" content="ChromaForge: Zero-asset spellcraft tactical roguelike & procedural 3D IK pixel-art move studio powered by pixelfx." />
+  <meta name="description" content="ChromaForge: Zero-asset spellcraft tactical roguelike, D&D d20 campaign & procedural 3D IK pixel-art move studio powered by pixelfx." />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -18,25 +18,45 @@
 <body>
   <a href="#main-workspace" class="skip-link">Skip to workspace</a>
 
+  <!-- Fullscreen PixelFX Transition Overlay -->
+  <canvas id="transition-canvas" class="transition-overlay hidden" width="320" height="180" aria-hidden="true"></canvas>
+
+  <!-- Start-Up Loading Screen -->
+  <div id="boot-screen" class="boot-screen" data-testid="boot-screen" role="status" aria-live="polite">
+    <div class="boot-card">
+      <div class="boot-crest" aria-hidden="true">◆</div>
+      <h2 class="boot-title">CHROMAFORGE</h2>
+      <p class="boot-sub">Compiling 244 Procedural PixelFX Modules &amp; 3D IK Skeleton…</p>
+      <div class="boot-bar-track" aria-hidden="true">
+        <div id="boot-bar-fill" class="boot-bar-fill"></div>
+      </div>
+      <button id="btn-skip-boot" class="btn btn-ghost" data-testid="btn-skip-boot">Tap or Press Any Key to Enter</button>
+    </div>
+  </div>
+
   <header class="topbar">
     <div class="brand">
-      <span class="brand-mark" aria-hidden="true">◆</span>
-      <div>
-        <h1>CHROMAFORGE</h1>
-        <p class="subtitle">Zero-Asset Spellcraft &amp; PixelFX 3D IK Move Studio</p>
-      </div>
+      <button id="btn-go-title" class="brand-home-btn" data-testid="btn-go-title" aria-label="Return to Title Screen">
+        <span class="brand-mark" aria-hidden="true">◆</span>
+        <span>
+          <strong>CHROMAFORGE</strong>
+          <small class="subtitle">Chronicles of the Inked Realm · PixelFX</small>
+        </span>
+      </button>
     </div>
 
     <nav class="mode-tabs" role="tablist" aria-label="Workspace modes">
-      <button id="tab-studio" class="tab-btn active" role="tab" aria-selected="true" aria-controls="view-studio" data-mode="studio" data-testid="tab-studio">Alchemical Move Forge</button>
-      <button id="tab-arena" class="tab-btn" role="tab" aria-selected="false" aria-controls="view-arena" data-mode="arena" data-testid="tab-arena">Shimmering Gauntlet</button>
-      <button id="tab-codex" class="tab-btn" role="tab" aria-selected="false" aria-controls="view-codex" data-mode="codex" data-testid="tab-codex">244 Effect Codex</button>
+      <button id="tab-title" class="tab-btn active" role="tab" aria-selected="true" aria-controls="view-title" data-mode="title" data-testid="tab-title">Title</button>
+      <button id="tab-arena" class="tab-btn" role="tab" aria-selected="false" aria-controls="view-arena" data-mode="arena" data-testid="tab-arena">Campaign</button>
+      <button id="tab-character" class="tab-btn" role="tab" aria-selected="false" aria-controls="view-character" data-mode="character" data-testid="tab-character">Hero</button>
+      <button id="tab-studio" class="tab-btn" role="tab" aria-selected="false" aria-controls="view-studio" data-mode="studio" data-testid="tab-studio">Move Forge</button>
+      <button id="tab-codex" class="tab-btn" role="tab" aria-selected="false" aria-controls="view-codex" data-mode="codex" data-testid="tab-codex">244 Codex</button>
     </nav>
 
     <div class="topbar-controls">
-      <button id="btn-install-pwa" class="btn btn-primary hidden" data-testid="btn-install-pwa" aria-label="Install ChromaForge App">Install App</button>
+      <button id="btn-install-pwa" class="btn btn-primary hidden" data-testid="btn-install-pwa" aria-label="Install ChromaForge App">Install</button>
+      <button id="btn-open-settings" class="btn btn-ghost" data-testid="btn-open-settings" aria-label="Open Game Settings">Settings</button>
       <button id="btn-share-build" class="btn btn-ghost" data-testid="btn-share-build" title="Copy shareable #grimoire URL">Share</button>
-      <button id="btn-ghost-duel" class="btn btn-accent" data-testid="btn-ghost-duel" title="Fight a Ghost Duel using a shared build">Ghost Duel</button>
       <button id="btn-motion-toggle" class="btn btn-ghost" data-testid="btn-motion-toggle" aria-pressed="false" title="Toggle reduced camera shake">Motion: ON</button>
       <button id="btn-audio-toggle" class="btn btn-ghost" data-testid="btn-audio-toggle" aria-pressed="false">SFX: ON</button>
       <span id="telemetry-badge" class="telemetry" data-testid="telemetry-badge" aria-label="Render frame time">0.0 ms/f</span>
@@ -49,8 +69,106 @@
   </div>
 
   <main id="main-workspace" class="workspace" tabindex="-1">
+    <!-- ==================== MODE 0: TITLE SCREEN ==================== -->
+    <section id="view-title" class="view active" role="tabpanel" aria-labelledby="tab-title">
+      <div class="title-shell">
+        <div class="title-diorama-wrap canvas-frame">
+          <canvas id="title-canvas" data-testid="title-canvas" width="356" height="244" role="img" aria-label="Animated pixel-art campfire and aurora title scene"></canvas>
+          <div class="title-overlay-badge">
+            <span class="title-kicker">ZERO-ASSET PROCEDURAL RPG &amp; VFX STUDIO</span>
+            <h2 class="title-logo">CHROMAFORGE</h2>
+            <p class="title-tagline">Chronicles of the Inked Realm</p>
+          </div>
+          <div id="title-hero-pill" class="title-hero-pill" data-testid="title-hero-pill">
+            Hero: Kaelen · Lv.1 Spellblade
+          </div>
+        </div>
+
+        <div class="title-menu-card">
+          <button id="menu-start-campaign" class="btn btn-primary menu-btn" data-testid="menu-start-campaign">
+            <strong>⚔ Start D&amp;D Campaign</strong>
+            <small>5-Floor Gauntlet · d20 Rolls · Campfire Skill Checks</small>
+          </button>
+          <button id="menu-character" class="btn btn-ghost menu-btn" data-testid="menu-character">
+            <strong>🛡 Character Creator &amp; Sheet</strong>
+            <small>5 Classes · STR/DEX/INT/WIS/CON/CHA · Armor &amp; Weapon</small>
+          </button>
+          <button id="menu-forge" class="btn btn-ghost menu-btn" data-testid="menu-forge">
+            <strong>◆ Alchemical Move Forge</strong>
+            <small>3-Stage Spell Crafter · OKLCH Ramps · Aseprite ZIP Export</small>
+          </button>
+          <button id="menu-codex" class="btn btn-ghost menu-btn" data-testid="menu-codex">
+            <strong>✦ 244 Effect Codex</strong>
+            <small>Inspect, Recolor &amp; Remix Every PixelFX Effect</small>
+          </button>
+          <div class="title-menu-row">
+            <button id="menu-ghost-duel" class="btn btn-accent" data-testid="menu-ghost-duel">Ghost Duel</button>
+            <button id="menu-settings" class="btn btn-ghost" data-testid="menu-settings">Settings &amp; Transitions</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== MODE 4: CHARACTER CREATOR & D&D SHEET ==================== -->
+    <section id="view-character" class="view" role="tabpanel" aria-labelledby="tab-character">
+      <div class="char-shell">
+        <div class="char-pedestal-col">
+          <div class="canvas-frame char-canvas-wrap">
+            <canvas id="character-canvas" data-testid="character-canvas" width="220" height="170" role="img" aria-label="Live 3D IK hero preview pedestal"></canvas>
+          </div>
+          <div class="char-preview-actions">
+            <button id="btn-char-spin" class="btn btn-ghost" data-testid="btn-char-spin" aria-pressed="false">Spin 360°</button>
+            <button id="btn-char-flourish" class="btn btn-ghost" data-testid="btn-char-flourish">Flourish</button>
+            <button id="btn-test-d20" class="btn btn-accent" data-testid="btn-test-d20">Roll Test d20</button>
+          </div>
+          <div class="stage-card">
+            <div class="stage-card-title"><span>Derived D&amp;D Combat Stats</span></div>
+            <div id="char-derived-grid" class="stats-grid" data-testid="char-derived-grid"></div>
+            <p id="char-passive-desc" class="muted char-passive"></p>
+          </div>
+        </div>
+
+        <div class="char-builder-col">
+          <div class="stage-card">
+            <div class="stage-card-title"><span>Identity &amp; Loadout</span></div>
+            <div class="field-row">
+              <div class="field-group">
+                <label for="inp-hero-name">Hero Name</label>
+                <input id="inp-hero-name" data-testid="inp-hero-name" type="text" maxlength="20" />
+              </div>
+              <div class="field-group">
+                <label for="sel-hero-weapon">Signature Weapon</label>
+                <select id="sel-hero-weapon" data-testid="sel-hero-weapon"></select>
+              </div>
+            </div>
+            <div class="field-group">
+              <label>Armor Tint</label>
+              <div id="hero-tint-swatches" class="tint-swatches" data-testid="hero-tint-swatches"></div>
+            </div>
+          </div>
+
+          <div class="stage-card">
+            <div class="stage-card-title"><span>Choose Class Archetype</span></div>
+            <div id="class-cards-grid" class="class-cards-grid" data-testid="class-cards-grid"></div>
+          </div>
+
+          <div class="stage-card">
+            <div class="stage-card-title">
+              <span>Ability Scores (Point Buy)</span>
+              <span class="telemetry" data-testid="stat-points-left">Points Left: <b id="val-points-left">6</b></span>
+            </div>
+            <div id="stat-allocator" class="stat-allocator" data-testid="stat-allocator"></div>
+          </div>
+
+          <button id="btn-save-enter-campaign" class="btn btn-primary full-w" data-testid="btn-save-enter-campaign">
+            Save Hero &amp; Enter D&amp;D Campaign →
+          </button>
+        </div>
+      </div>
+    </section>
+
     <!-- ==================== MODE 1: STUDIO ==================== -->
-    <section id="view-studio" class="view active" role="tabpanel" aria-labelledby="tab-studio">
+    <section id="view-studio" class="view" role="tabpanel" aria-labelledby="tab-studio">
       <aside class="panel panel-left" aria-label="Move Recipe and 3D IK Controls">
         <div class="panel-header">
           <h2>Move Recipe &amp; 3D IK</h2>
@@ -246,34 +364,36 @@
       </aside>
     </section>
 
-    <!-- ==================== MODE 2: ARENA ==================== -->
+    <!-- ==================== MODE 2: ARENA (D&D CAMPAIGN) ==================== -->
     <section id="view-arena" class="view" role="tabpanel" aria-labelledby="tab-arena">
       <div class="arena-shell">
         <div class="gauntlet-header">
           <div id="gauntlet-nodes" class="gauntlet-nodes" data-testid="gauntlet-nodes" aria-label="Gauntlet floor progress"></div>
           <div class="arena-meta-actions">
             <span id="arena-floor-title" class="floor-title" data-testid="arena-floor-title">Floor 1</span>
-            <button id="btn-restart-run" class="btn btn-ghost" data-testid="btn-restart-run">New Gauntlet Run</button>
+            <button id="btn-restart-run" class="btn btn-ghost" data-testid="btn-restart-run">New Run</button>
           </div>
         </div>
 
         <div class="hud-bars">
           <div class="fighter-hud">
             <div class="hud-row">
-              <strong id="hero-hud-name">ChromaMancer</strong>
+              <strong id="hero-hud-name">Kaelen</strong>
               <span id="hero-state-badge" class="state-pill">IDLE</span>
             </div>
-            <div id="hero-hp-track" class="bar-track" role="progressbar" aria-label="Hero HP" aria-valuemin="0" aria-valuemax="240" aria-valuenow="240">
-              <div id="hero-hp-bar" class="bar-fill hp" style="width:100%"></div><span id="hero-hp-text">240 / 240</span>
+            <div id="hero-hp-track" class="bar-track" role="progressbar" aria-label="Hero HP" aria-valuemin="0" aria-valuemax="252" aria-valuenow="252">
+              <div id="hero-hp-bar" class="bar-fill hp" style="width:100%"></div><span id="hero-hp-text">252 / 252</span>
             </div>
             <div id="hero-mp-track" class="bar-track small" role="progressbar" aria-label="Hero Mana" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
               <div id="hero-mp-bar" class="bar-fill mp" style="width:100%"></div><span id="hero-mp-text">100 / 100 MP</span>
             </div>
+            <div id="hero-class-tag" class="status-tag">Lv.1 Spellblade · Gold: 30</div>
           </div>
 
           <div class="vs-timeline">
-            <div class="vs-label">ACTION TIMELINE</div>
+            <div class="vs-label">ACTION TIMELINE · D20</div>
             <div id="arena-timeline-status" class="timeline-status" aria-live="polite">Ready — Watch for Enemy Wind-Up to Interrupt!</div>
+            <div id="arena-dice-readout" class="dice-readout" data-testid="arena-dice-readout">d20 Ready</div>
             <div class="combo-hint">Combos: Wet+Volt · Frozen+Heavy · Burn+Poison</div>
           </div>
 
@@ -307,12 +427,25 @@
           </button>
         </div>
 
+        <!-- Floor Cleared Rune Reward Modal -->
         <div id="reward-modal" class="reward-modal hidden" data-testid="reward-modal" role="dialog" aria-modal="true" aria-labelledby="reward-title">
           <div class="reward-card">
             <h2 id="reward-title">Floor Cleared! Choose a Rune or Palette</h2>
             <p id="reward-desc">Unlocked runes &amp; palettes become available immediately in the Alchemical Move Forge.</p>
             <div id="reward-choices" class="reward-choices"></div>
-            <button id="btn-next-floor" class="btn btn-primary hidden" data-testid="btn-next-floor">Advance to Next Floor →</button>
+            <button id="btn-next-floor" class="btn btn-primary hidden" data-testid="btn-next-floor">Continue Journey →</button>
+          </div>
+        </div>
+
+        <!-- Between-Floor D&D Campfire / Shrine Skill Check Modal -->
+        <div id="dnd-encounter-modal" class="reward-modal hidden" data-testid="dnd-encounter-modal" role="dialog" aria-modal="true" aria-labelledby="dnd-enc-title">
+          <div class="reward-card">
+            <span class="badge badge-windup" style="align-self:center">D&amp;D CAMPFIRE ENCOUNTER</span>
+            <h2 id="dnd-enc-title">Storm-Cracked Leyline Obelisk</h2>
+            <p id="dnd-enc-story" class="muted"></p>
+            <div id="dnd-enc-choices" class="dnd-choices"></div>
+            <div id="dnd-enc-result" class="audit-box hidden" aria-live="polite"></div>
+            <button id="btn-dnd-continue" class="btn btn-primary hidden" data-testid="btn-dnd-continue">Enter Next Floor →</button>
           </div>
         </div>
       </div>
@@ -353,18 +486,65 @@
     </section>
   </main>
 
+  <!-- Settings Modal -->
+  <div id="settings-modal" class="reward-modal hidden" data-testid="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="reward-card settings-card">
+      <div class="panel-header">
+        <h2 id="settings-title">Game &amp; Accessibility Settings</h2>
+        <button id="btn-close-settings" class="btn btn-mini" data-testid="btn-close-settings" aria-label="Close Settings">✕</button>
+      </div>
+
+      <div class="slider-row">
+        <span><label for="rng-set-volume">SFX Volume</label> <b id="val-set-volume">70%</b></span>
+        <input id="rng-set-volume" type="range" min="0" max="1" step="0.05" value="0.7" />
+      </div>
+
+      <div class="field-row">
+        <label class="inline-check" for="chk-set-muted"><input type="checkbox" id="chk-set-muted" /> Mute SFX</label>
+        <label class="inline-check" for="chk-set-reduced"><input type="checkbox" id="chk-set-reduced" /> Reduced Motion</label>
+      </div>
+
+      <div class="field-row">
+        <label class="inline-check" for="chk-set-crt"><input type="checkbox" id="chk-set-crt" data-testid="chk-set-crt" /> CRT Scanlines</label>
+        <div class="field-group">
+          <label for="sel-set-backdrop">Default Backdrop</label>
+          <select id="sel-set-backdrop">
+            <option value="ground">Stone Ground</option>
+            <option value="sky">Night Sky</option>
+            <option value="dark">Dark Void</option>
+            <option value="light">Light Paper</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="field-group">
+        <label for="sel-set-transition">Screen Transition Style (PixelFX)</label>
+        <select id="sel-set-transition" data-testid="sel-set-transition"></select>
+      </div>
+
+      <div class="settings-footer">
+        <button id="btn-reset-profile" class="btn btn-ghost" data-testid="btn-reset-profile">Reset Hero &amp; Settings</button>
+        <button id="btn-settings-done" class="btn btn-primary" data-testid="btn-settings-done">Save &amp; Close</button>
+      </div>
+    </div>
+  </div>
+
   <nav class="mobile-bottom-nav" role="tablist" aria-label="Primary mobile navigation">
-    <button class="mob-tab-btn active" role="tab" aria-selected="true" aria-controls="view-studio" data-mode="studio" data-testid="mob-tab-studio">
-      <span class="mob-icon" aria-hidden="true">◆</span>
-      <span>Forge</span>
+    <button class="mob-tab-btn active" role="tab" aria-selected="true" aria-controls="view-title" data-mode="title" data-testid="mob-tab-title">
+      <span class="mob-icon" aria-hidden="true">⛺</span>
+      <span>Title</span>
     </button>
     <button class="mob-tab-btn" role="tab" aria-selected="false" aria-controls="view-arena" data-mode="arena" data-testid="mob-tab-arena">
       <span class="mob-icon" aria-hidden="true">⚔</span>
-      <span>Gauntlet</span>
+      <span>Campaign</span>
     </button>
-    <button class="mob-tab-btn" role="tab" aria-selected="false" aria-controls="view-codex" data-mode="codex" data-testid="mob-tab-codex">
-      <span class="mob-icon" aria-hidden="true">✦</span>
-      <span>Codex</span>
+    <button class="mob-tab-btn" role="tab" aria-selected="false" aria-controls="view-character" data-mode="character" data-testid="mob-tab-character">
+      <span class="mob-icon" aria-hidden="true">🛡</span>
+      <span>Hero</span>
+    </button>
+    <button class="mob-tab-btn" role="tab" aria-selected="false" aria-controls="view-studio" data-mode="studio" data-testid="mob-tab-studio">
+      <span class="mob-icon" aria-hidden="true">◆</span>
+      <span>Forge</span>
     </button>
   </nav>
 

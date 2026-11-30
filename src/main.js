@@ -27,15 +27,41 @@ import { StudioStage, ArenaStage } from "./engine/stage.js";
 import { exportMoveBundleZip, buildContactSheetPNG, renderMoveFrames } from "./studio/exporter.js";
 import { generateOklchRamp } from "./studio/palette-lab.js";
 import { encodeBuildToken, decodeBuildToken, decodeMoveToken } from "./share/grimoire-codec.js";
+import { loadAppState, saveAppState, resetAppState, TRANSITION_STYLES } from "./share/settings.js";
+import { TransitionController } from "./engine/transitions.js";
+import { TitleStage, CharacterPreviewStage } from "./engine/title-stage.js";
+import {
+  HERO_CLASSES,
+  HERO_CLASS_LIST,
+  ARMOR_TINTS,
+  STAT_KEYS,
+  STAT_LABELS,
+  computeDerivedStats,
+  applyHeroStatsToBalance,
+  rollD20,
+  pickEncounterForFloor,
+  resolveEncounterChoice,
+} from "./game/rpg-system.js";
 import { GauntletRun } from "./game/gauntlet.js";
 import { CombatEncounter } from "./game/combat-loop.js";
 
+const appState = loadAppState();
+let settings = appState.settings;
+let heroProfile = appState.heroProfile;
+
 const audio = new AudioBridge();
+audio.muted = settings.muted;
+audio.volume = settings.volume;
+
 const studioStage = new StudioStage();
+studioStage.setBackdrop(settings.defaultBackdrop ?? "ground");
 const arenaStage = new ArenaStage();
+const transitionCtrl = new TransitionController();
+const titleStage = new TitleStage(heroProfile);
+const charPreviewStage = new CharacterPreviewStage(heroProfile);
 
 // Application State
-let activeMode = "studio"; // "studio" | "arena" | "codex"
+let activeMode = "title"; // "title" | "arena" | "character" | "studio" | "codex"
 let activeSlotIndex = 0;
 let grimoire = [
   structuredClone(STARTER_RECIPES[0]),
@@ -49,6 +75,9 @@ let compiledCurrent = compileRecipe(currentRecipe);
 let gauntlet = new GauntletRun(101);
 let encounter = null;
 let ghostBuild = null;
+let pendingAdvantage = false;
+let carryOverHp = null;
+let bootFinished = false;
 
 // Codex state
 const ALL_EFFECTS = listAllEffects();
@@ -63,6 +92,18 @@ const codexBg = backdrop("ground", CODEX_W, CODEX_H, 160);
 
 // DOM references
 const $ = (id) => document.getElementById(id);
+const transitionCanvas = $("transition-canvas");
+const transitionCtx = transitionCanvas.getContext("2d");
+const transitionImg = transitionCtx.createImageData(transitionCtrl.w, transitionCtrl.h);
+
+const titleCanvas = $("title-canvas");
+const titleCtx = titleCanvas.getContext("2d");
+const titleImg = titleCtx.createImageData(titleStage.w, titleStage.h);
+
+const charCanvas = $("character-canvas");
+const charCtx = charCanvas.getContext("2d");
+const charImg = charCtx.createImageData(charPreviewStage.w, charPreviewStage.h);
+
 const studioCanvas = $("studio-canvas");
 const studioCtx = studioCanvas.getContext("2d");
 const studioImg = studioCtx.createImageData(studioStage.w, studioStage.h);
@@ -74,6 +115,10 @@ const arenaImg = arenaCtx.createImageData(arenaStage.w, arenaStage.h);
 const codexCanvas = $("codex-canvas");
 const codexCtx = codexCanvas.getContext("2d");
 const codexImg = codexCtx.createImageData(CODEX_W, CODEX_H);
+
+function persistState() {
+  saveAppState({ settings, heroProfile });
+}
 
 function showToast(msg) {
   const el = $("toast");
@@ -459,17 +504,76 @@ function runInBrowserAudit(compiled) {
   return { ok, text: lines.join("\n") };
 }
 
-// ==================== ARENA / GAUNTLET ====================
+// ==================== ARENA / D&D GAUNTLET ====================
+function openCampfireEncounter(floorNum) {
+  const enc = pickEncounterForFloor(floorNum);
+  const modal = $("dnd-encounter-modal");
+  $("dnd-enc-title").textContent = enc.title;
+  $("dnd-enc-story").textContent = enc.story;
+  $("dnd-enc-result").classList.add("hidden");
+  $("dnd-enc-result").textContent = "";
+  $("btn-dnd-continue").classList.add("hidden");
+
+  const choicesEl = $("dnd-enc-choices");
+  choicesEl.innerHTML = enc.choices
+    .map(
+      (c, i) =>
+        `<button class="btn btn-ghost" data-dnd-choice="${i}" data-testid="dnd-choice-${i}">
+          <strong>${c.label}</strong> <small>(${c.stat.toUpperCase()} DC ${c.dc})</small>
+        </button>`
+    )
+    .join("");
+
+  choicesEl.querySelectorAll("button").forEach((b) => {
+    b.addEventListener("click", () => {
+      const choice = enc.choices[Number(b.dataset.dndChoice)];
+      const res = resolveEncounterChoice(choice, heroProfile);
+      choicesEl.innerHTML = "";
+
+      const eff = res.effect ?? {};
+      if (eff.healHp) {
+        carryOverHp = Math.min(computeDerivedStats(heroProfile).maxHp, (carryOverHp ?? computeDerivedStats(heroProfile).maxHp) + eff.healHp);
+      }
+      if (eff.damageHp) {
+        carryOverHp = Math.max(25, (carryOverHp ?? computeDerivedStats(heroProfile).maxHp) - eff.damageHp);
+      }
+      if (eff.bonusStat) {
+        heroProfile.stats[eff.bonusStat] = Math.min(20, (heroProfile.stats[eff.bonusStat] ?? 10) + 1);
+      }
+      if (eff.gold) {
+        heroProfile.gold = Math.max(0, (heroProfile.gold ?? 0) + eff.gold);
+      }
+      if (eff.advantageNext) {
+        pendingAdvantage = true;
+      }
+      persistState();
+      refreshHeroUI();
+
+      const resBox = $("dnd-enc-result");
+      resBox.textContent = `d20 Roll: ${res.roll.raw} + ${res.roll.modifier} = ${res.roll.total} vs DC ${res.roll.dc} -> ${res.succeeded ? "SUCCESS!" : "FAILED!"}\n${res.summary}`;
+      resBox.style.color = res.succeeded ? "var(--good)" : "var(--danger)";
+      resBox.classList.remove("hidden");
+      $("btn-dnd-continue").classList.remove("hidden");
+    });
+  });
+
+  modal.classList.remove("hidden");
+}
+
 function startEncounter(ghostDuel = null) {
   ghostBuild = ghostDuel;
   const floorData = gauntlet.currentFloor;
   $("reward-modal").classList.add("hidden");
+  $("dnd-encounter-modal").classList.add("hidden");
   $("combat-log").innerHTML = "";
 
   encounter = new CombatEncounter({
     stage: arenaStage,
     heroMoves: grimoire,
     floorData,
+    heroProfile,
+    advantageNext: pendingAdvantage,
+    initialHeroHp: ghostDuel ? null : carryOverHp,
     audioBridge: audio,
     ghostDuel,
     onLog: (msg) => {
@@ -480,6 +584,9 @@ function startEncounter(ghostDuel = null) {
     },
     onEnd: (result) => {
       if (result === "victory") {
+        carryOverHp = encounter.hero.hp;
+        heroProfile.gold = (heroProfile.gold ?? 0) + 20;
+        persistState();
         if (ghostBuild) {
           $("reward-title").textContent = `Ghost Duel Won vs ${ghostBuild.heroName}!`;
           $("reward-desc").textContent = "You defeated the shared build! Click below to return to the Gauntlet.";
@@ -492,7 +599,7 @@ function startEncounter(ghostDuel = null) {
         const rewards = gauntlet.rollRewards();
         $("reward-title").textContent = `Floor ${floorData.floor} Cleared!`;
         $("reward-desc").textContent = "Choose 1 Rune or Palette to unlock for your Move Forge:";
-        $("btn-next-floor").textContent = gauntlet.floorIndex < gauntlet.totalFloors - 1 ? "Advance to Next Floor →" : "Complete Gauntlet! (New Run)";
+        $("btn-next-floor").textContent = gauntlet.floorIndex < gauntlet.totalFloors - 1 ? "Continue to Campfire →" : "Complete Gauntlet! (New Run)";
         $("btn-next-floor").classList.add("hidden");
         const choicesEl = $("reward-choices");
         choicesEl.innerHTML = rewards
@@ -511,8 +618,9 @@ function startEncounter(ghostDuel = null) {
         });
         $("reward-modal").classList.remove("hidden");
       } else {
+        carryOverHp = null;
         $("reward-title").textContent = "Defeated in the Gauntlet";
-        $("reward-desc").textContent = "Refine your moves' startup speed or elemental combos in the Forge, or try again!";
+        $("reward-desc").textContent = "Refine your moves' startup speed or hero stats, or try again!";
         $("reward-choices").innerHTML = "";
         $("btn-next-floor").textContent = "Retry Floor →";
         $("btn-next-floor").classList.remove("hidden");
@@ -520,6 +628,10 @@ function startEncounter(ghostDuel = null) {
       }
     },
   });
+  pendingAdvantage = false;
+  if (settings.defaultBackdrop && !ghostDuel && floorData.floor === 1) {
+    arenaStage.setBackdrop(settings.defaultBackdrop);
+  }
 
   renderGauntletHeader();
   renderArenaMoveCards();
@@ -539,7 +651,7 @@ function renderArenaMoveCards() {
   const el = $("arena-move-cards");
   el.innerHTML = grimoire
     .map((m, i) => {
-      const bal = analyzeMoveBalance(m);
+      const bal = applyHeroStatsToBalance(analyzeMoveBalance(m), heroProfile, m);
       return `<button class="move-card" data-cast-slot="${i}" data-testid="cast-move-${i}">
         <strong>[${i + 1}] ${m.name}</strong>
         <small>${bal.baseDamage} DMG · ${bal.manaCost} MP · ${bal.startupFrames}f</small>
@@ -559,6 +671,7 @@ function renderArenaMoveCards() {
 function updateArenaHUD() {
   if (!encounter) return;
   const { hero, enemy } = encounter;
+  $("hero-hud-name").textContent = hero.name;
   $("hero-hp-bar").style.width = `${(hero.hp / hero.maxHp) * 100}%`;
   $("hero-hp-text").textContent = `${hero.hp} / ${hero.maxHp}`;
   $("hero-hp-track")?.setAttribute("aria-valuemax", String(hero.maxHp));
@@ -568,6 +681,9 @@ function updateArenaHUD() {
   $("hero-mp-text").textContent = `${Math.floor(hero.mana)} / ${hero.maxMana} MP`;
   $("hero-mp-track")?.setAttribute("aria-valuemax", String(hero.maxMana));
   $("hero-mp-track")?.setAttribute("aria-valuenow", String(Math.floor(hero.mana)));
+
+  const clsName = HERO_CLASSES[heroProfile.classId]?.name ?? "Spellblade";
+  $("hero-class-tag").textContent = `Lv.${heroProfile.level} ${clsName} · Gold: ${heroProfile.gold ?? 0}`;
 
   $("hero-state-badge").textContent = hero.state.toUpperCase();
   $("hero-state-badge").className = `state-pill ${hero.state}`;
@@ -580,6 +696,18 @@ function updateArenaHUD() {
   $("enemy-state-badge").textContent = enemy.state.toUpperCase();
   $("enemy-state-badge").className = `state-pill ${enemy.state}`;
   $("enemy-status-tag").textContent = `Status: ${enemy.statusId ? enemy.statusId.replace("status/", "").toUpperCase() : "Normal"}`;
+
+  const diceEl = $("arena-dice-readout");
+  if (encounter.lastRoll) {
+    const r = encounter.lastRoll;
+    diceEl.textContent = r.isNat20
+      ? `d20: NAT 20! (${r.total})`
+      : r.isNat1
+        ? `d20: FUMBLE 1!`
+        : `d20: ${r.raw} ${r.modifier >= 0 ? "+" : ""}${r.modifier} = ${r.total}`;
+  } else {
+    diceEl.textContent = encounter.advantageNext ? "d20: ADVANTAGE READY" : "d20 Ready";
+  }
 
   const ts = $("arena-timeline-status");
   if (enemy.state === "windup") {
@@ -594,7 +722,7 @@ function updateArenaHUD() {
   }
 
   document.querySelectorAll("#arena-move-cards .move-card").forEach((btn, i) => {
-    const bal = analyzeMoveBalance(grimoire[i]);
+    const bal = applyHeroStatsToBalance(analyzeMoveBalance(grimoire[i]), heroProfile, grimoire[i]);
     btn.disabled = !encounter.canHeroAct() || hero.mana < bal.manaCost;
   });
   $("btn-hero-guard").disabled = !encounter.canHeroAct();
@@ -603,19 +731,33 @@ function updateArenaHUD() {
 function bindArenaEvents() {
   $("btn-hero-guard").addEventListener("click", () => encounter?.triggerHeroGuard());
   $("btn-restart-run").addEventListener("click", () => {
+    carryOverHp = null;
+    pendingAdvantage = false;
     gauntlet = new GauntletRun(Math.floor(Math.random() * 9000) + 100);
     startEncounter(null);
   });
   $("btn-next-floor").addEventListener("click", () => {
+    $("reward-modal").classList.add("hidden");
     if (ghostBuild) {
       startEncounter(null);
       return;
     }
     if (encounter?.outcome === "victory") {
-      if (!gauntlet.advanceFloor()) {
+      if (gauntlet.floorIndex < gauntlet.totalFloors - 1) {
+        openCampfireEncounter(gauntlet.currentFloor.floor);
+      } else {
+        carryOverHp = null;
         gauntlet = new GauntletRun(gauntlet.seed + 1);
+        startEncounter(null);
       }
+      return;
     }
+    startEncounter(null);
+  });
+
+  $("btn-dnd-continue").addEventListener("click", () => {
+    $("dnd-encounter-modal").classList.add("hidden");
+    gauntlet.advanceFloor();
     startEncounter(null);
   });
 
@@ -727,9 +869,261 @@ function loadCodexPreview() {
     .join("");
 }
 
-// ==================== MODE ROUTING, PWA, ACCESSIBILITY & MAIN LOOP ====================
-function switchMode(mode) {
-  if (!["studio", "arena", "codex"].includes(mode)) return;
+// ==================== CHARACTER CREATOR, TITLE SCREEN & SETTINGS ====================
+function refreshHeroUI() {
+  titleStage.syncHero(heroProfile);
+  charPreviewStage.syncHero(heroProfile);
+
+  const cls = HERO_CLASSES[heroProfile.classId] ?? HERO_CLASSES.spellblade;
+  const derived = computeDerivedStats(heroProfile);
+
+  const pill = $("title-hero-pill");
+  if (pill) pill.textContent = `Hero: ${heroProfile.name} · Lv.${heroProfile.level} ${cls.name}`;
+
+  $("inp-hero-name").value = heroProfile.name;
+  $("sel-hero-weapon").value = heroProfile.weapon;
+  $("val-points-left").textContent = String(heroProfile.bonusPoints ?? 0);
+
+  $("char-derived-grid").innerHTML = [
+    ["Max HP", `${derived.maxHp}`],
+    ["Max Mana", `${derived.maxMana}`],
+    ["Melee / Spell", `+${derived.meleeBonus} / +${derived.spellBonus}`],
+    ["Startup Speed", `${Math.round(derived.startupScale * 100)}%`],
+    ["Crit Threshold", `${derived.critMin}+`],
+    ["Gold", `${heroProfile.gold ?? 0}`],
+  ]
+    .map(([k, v]) => `<div class="stat-item"><span>${k}</span><strong>${v}</strong></div>`)
+    .join("");
+  $("char-passive-desc").textContent = cls.passive;
+
+  document.querySelectorAll(".tint-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.tint === heroProfile.tint);
+  });
+  document.querySelectorAll(".class-card").forEach((b) => {
+    b.classList.toggle("active", b.dataset.classId === heroProfile.classId);
+  });
+
+  const allocEl = $("stat-allocator");
+  allocEl.innerHTML = STAT_KEYS.map((k) => {
+    const val = heroProfile.stats[k];
+    const mod = Math.floor((val - 10) / 2);
+    return `<div class="stat-alloc-row">
+      <div class="stat-alloc-label">
+        <strong>${k.toUpperCase()} (${mod >= 0 ? "+" : ""}${mod})</strong>
+        <small>${STAT_LABELS[k]}</small>
+      </div>
+      <div class="stat-alloc-ctrl">
+        <button class="btn btn-mini" data-stat-dec="${k}" aria-label="Decrease ${k}" ${val <= 8 ? "disabled" : ""}>-</button>
+        <b data-testid="stat-val-${k}">${val}</b>
+        <button class="btn btn-mini" data-stat-inc="${k}" data-testid="btn-inc-${k}" aria-label="Increase ${k}" ${(heroProfile.bonusPoints ?? 0) <= 0 || val >= 20 ? "disabled" : ""}>+</button>
+      </div>
+    </div>`;
+  }).join("");
+
+  allocEl.querySelectorAll("[data-stat-inc]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const k = b.dataset.statInc;
+      if ((heroProfile.bonusPoints ?? 0) > 0 && heroProfile.stats[k] < 20) {
+        heroProfile.stats[k]++;
+        heroProfile.bonusPoints--;
+        persistState();
+        refreshHeroUI();
+      }
+    });
+  });
+
+  allocEl.querySelectorAll("[data-stat-dec]").forEach((b) => {
+    b.addEventListener("click", () => {
+      const k = b.dataset.statDec;
+      if (heroProfile.stats[k] > 8) {
+        heroProfile.stats[k]--;
+        heroProfile.bonusPoints = (heroProfile.bonusPoints ?? 0) + 1;
+        persistState();
+        refreshHeroUI();
+      }
+    });
+  });
+}
+
+function initCharacterAndTitle() {
+  $("sel-hero-weapon").innerHTML = WEAPONS.map((w) => `<option value="${w}">${w === "none" ? "Barehanded" : w}</option>`).join("");
+
+  $("hero-tint-swatches").innerHTML = ARMOR_TINTS.map(
+    (hexCol) => `<button class="tint-btn" data-tint="${hexCol}" style="background:${hexCol}" aria-label="Select armor tint ${hexCol}"></button>`
+  ).join("");
+
+  $("hero-tint-swatches").querySelectorAll(".tint-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      heroProfile.tint = b.dataset.tint;
+      persistState();
+      refreshHeroUI();
+    });
+  });
+
+  $("class-cards-grid").innerHTML = HERO_CLASS_LIST.map(
+    (c) => `<button class="class-card" data-class-id="${c.id}" data-testid="class-card-${c.id}">
+      <strong>${c.name}</strong>
+      <small>${c.weapon === "none" ? "Arcane Focus" : c.weapon.toUpperCase()} · ${c.passive}</small>
+    </button>`
+  ).join("");
+
+  $("class-cards-grid").querySelectorAll(".class-card").forEach((b) => {
+    b.addEventListener("click", () => {
+      const cls = HERO_CLASSES[b.dataset.classId];
+      if (!cls) return;
+      heroProfile.classId = cls.id;
+      heroProfile.tint = cls.tint;
+      heroProfile.weapon = cls.weapon;
+      heroProfile.twoHanded = cls.twoHanded;
+      heroProfile.stats = { ...cls.stats };
+      heroProfile.bonusPoints = 6;
+      persistState();
+      refreshHeroUI();
+      charPreviewStage.triggerFlourish();
+    });
+  });
+
+  $("inp-hero-name").addEventListener("input", (e) => {
+    heroProfile.name = e.target.value || "Kaelen";
+    persistState();
+    titleStage.syncHero(heroProfile);
+    const cls = HERO_CLASSES[heroProfile.classId] ?? HERO_CLASSES.spellblade;
+    $("title-hero-pill").textContent = `Hero: ${heroProfile.name} · Lv.${heroProfile.level} ${cls.name}`;
+  });
+
+  $("sel-hero-weapon").addEventListener("change", (e) => {
+    heroProfile.weapon = e.target.value;
+    heroProfile.twoHanded = ["greatsword", "scythe", "hammer", "spear"].includes(heroProfile.weapon);
+    persistState();
+    refreshHeroUI();
+  });
+
+  $("btn-char-spin").addEventListener("click", () => {
+    charPreviewStage.spin = !charPreviewStage.spin;
+    $("btn-char-spin").setAttribute("aria-pressed", charPreviewStage.spin ? "true" : "false");
+    $("btn-char-spin").textContent = charPreviewStage.spin ? "Stop Spin" : "Spin 360°";
+  });
+
+  $("btn-char-flourish").addEventListener("click", () => {
+    charPreviewStage.triggerFlourish();
+  });
+
+  $("btn-test-d20").addEventListener("click", () => {
+    const roll = rollD20({ modifier: Math.floor((heroProfile.stats.int - 10) / 2), dc: 12 });
+    charPreviewStage.triggerTestRoll(roll);
+    audio.playCue(currentRecipe, roll.isNat20 ? "impact" : "release");
+  });
+
+  $("btn-save-enter-campaign").addEventListener("click", () => {
+    carryOverHp = null;
+    startEncounter(null);
+    navigateTo("arena");
+  });
+
+  // Title Menu Buttons
+  $("menu-start-campaign").addEventListener("click", () => navigateTo("arena"));
+  $("menu-character").addEventListener("click", () => navigateTo("character"));
+  $("menu-forge").addEventListener("click", () => navigateTo("studio"));
+  $("menu-codex").addEventListener("click", () => navigateTo("codex"));
+  $("menu-ghost-duel").addEventListener("click", () => {
+    const ghostMoves = [STARTER_RECIPES[4], STARTER_RECIPES[1], STARTER_RECIPES[5], STARTER_RECIPES[2]];
+    navigateTo("arena", () => {
+      startEncounter({ heroName: "Shadow Weaver (Ghost)", moves: ghostMoves });
+      showToast("Started Ghost Duel!");
+    });
+  });
+  $("menu-settings").addEventListener("click", openSettingsModal);
+  $("btn-go-title").addEventListener("click", () => navigateTo("title"));
+
+  refreshHeroUI();
+}
+
+function applySettingsToRuntime() {
+  audio.volume = settings.volume;
+  audio.muted = settings.muted;
+  const audioBtn = $("btn-audio-toggle");
+  if (audioBtn) {
+    audioBtn.textContent = settings.muted ? "SFX: OFF" : "SFX: ON";
+    audioBtn.setAttribute("aria-pressed", settings.muted ? "true" : "false");
+  }
+  setReducedMotion(settings.reducedMotion);
+  document.body.classList.toggle("crt-scanlines", !!settings.crtScanlines);
+  studioStage.setBackdrop(settings.defaultBackdrop ?? "ground");
+  $("sel-studio-bg").value = settings.defaultBackdrop ?? "ground";
+}
+
+function openSettingsModal() {
+  $("rng-set-volume").value = settings.volume;
+  $("val-set-volume").textContent = `${Math.round(settings.volume * 100)}%`;
+  $("chk-set-muted").checked = settings.muted;
+  $("chk-set-reduced").checked = settings.reducedMotion;
+  $("chk-set-crt").checked = settings.crtScanlines;
+  $("sel-set-backdrop").value = settings.defaultBackdrop ?? "ground";
+  $("sel-set-transition").value = settings.transitionStyle ?? "transitions/diamond-wipe";
+  $("settings-modal").classList.remove("hidden");
+}
+
+function initSettingsModal() {
+  $("sel-set-transition").innerHTML = TRANSITION_STYLES.map(
+    (t) => `<option value="${t.id}">${t.label}</option>`
+  ).join("");
+
+  $("btn-open-settings").addEventListener("click", openSettingsModal);
+  $("btn-close-settings").addEventListener("click", () => $("settings-modal").classList.add("hidden"));
+  $("btn-settings-done").addEventListener("click", () => {
+    $("settings-modal").classList.add("hidden");
+    showToast("Settings saved!");
+  });
+
+  $("rng-set-volume").addEventListener("input", (e) => {
+    settings.volume = Number(e.target.value);
+    $("val-set-volume").textContent = `${Math.round(settings.volume * 100)}%`;
+    applySettingsToRuntime();
+    persistState();
+  });
+
+  $("chk-set-muted").addEventListener("change", (e) => {
+    settings.muted = e.target.checked;
+    applySettingsToRuntime();
+    persistState();
+  });
+
+  $("chk-set-reduced").addEventListener("change", (e) => {
+    settings.reducedMotion = e.target.checked;
+    applySettingsToRuntime();
+    persistState();
+  });
+
+  $("chk-set-crt").addEventListener("change", (e) => {
+    settings.crtScanlines = e.target.checked;
+    applySettingsToRuntime();
+    persistState();
+  });
+
+  $("sel-set-backdrop").addEventListener("change", (e) => {
+    settings.defaultBackdrop = e.target.value;
+    applySettingsToRuntime();
+    persistState();
+  });
+
+  $("sel-set-transition").addEventListener("change", (e) => {
+    settings.transitionStyle = e.target.value;
+    persistState();
+  });
+
+  $("btn-reset-profile").addEventListener("click", () => {
+    const fresh = resetAppState();
+    settings = fresh.settings;
+    heroProfile = fresh.heroProfile;
+    applySettingsToRuntime();
+    refreshHeroUI();
+    showToast("Hero & Settings reset to defaults!");
+  });
+}
+
+// ==================== MODE ROUTING, TRANSITIONS, PWA & MAIN LOOP ====================
+function switchModeImmediate(mode) {
+  if (!["title", "studio", "arena", "character", "codex"].includes(mode)) return;
   activeMode = mode;
   document.querySelectorAll(".tab-btn, .mob-tab-btn").forEach((b) => {
     const on = b.dataset.mode === mode;
@@ -746,10 +1140,73 @@ function switchMode(mode) {
   }
 }
 
+function navigateTo(mode, afterSwap = null) {
+  if (mode === activeMode && !afterSwap) return;
+  if (settings.reducedMotion || !bootFinished) {
+    switchModeImmediate(mode);
+    afterSwap?.();
+    return;
+  }
+
+  transitionCanvas.classList.remove("hidden");
+  transitionCtrl.play(
+    settings.transitionStyle,
+    () => {
+      switchModeImmediate(mode);
+      afterSwap?.();
+    },
+    {
+      speed: 2.8,
+      reducedMotion: settings.reducedMotion,
+      onFinish: () => transitionCanvas.classList.add("hidden"),
+    }
+  );
+}
+
+function finishBootScreen() {
+  if (bootFinished) return;
+  bootFinished = true;
+  const bootEl = $("boot-screen");
+  if (!bootEl) return;
+  bootEl.classList.add("fade-out");
+  setTimeout(() => bootEl.classList.add("hidden"), 260);
+}
+
+function runBootSequence() {
+  const params = new URLSearchParams(window.location.search);
+  const hash = window.location.hash || "";
+  const deepLink = params.has("mode") || params.has("skipTitle") || hash.startsWith("#grimoire=") || hash.startsWith("#move=");
+  if (deepLink || settings.reducedMotion) {
+    $("boot-screen")?.classList.add("hidden");
+    bootFinished = true;
+    return;
+  }
+
+  const fill = $("boot-bar-fill");
+  const start = performance.now();
+  const duration = 680;
+
+  const tickBoot = (now) => {
+    if (bootFinished) return;
+    const u = Math.min(1, (now - start) / duration);
+    if (fill) fill.style.width = `${Math.round(u * 100)}%`;
+    if (u >= 1) {
+      finishBootScreen();
+    } else {
+      requestAnimationFrame(tickBoot);
+    }
+  };
+  requestAnimationFrame(tickBoot);
+
+  $("btn-skip-boot")?.addEventListener("click", finishBootScreen);
+  $("boot-screen")?.addEventListener("click", finishBootScreen);
+  window.addEventListener("keydown", finishBootScreen, { once: true });
+}
+
 function checkUrlParamsAndHash() {
   const modeParam = new URLSearchParams(window.location.search).get("mode");
-  if (modeParam && ["studio", "arena", "codex"].includes(modeParam)) {
-    switchMode(modeParam);
+  if (modeParam && ["title", "studio", "arena", "character", "codex"].includes(modeParam)) {
+    switchModeImmediate(modeParam);
   }
   const hash = window.location.hash || "";
   if (hash.startsWith("#grimoire=")) {
@@ -760,6 +1217,7 @@ function checkUrlParamsAndHash() {
       currentRecipe = structuredClone(grimoire[0]);
       syncStudioControlsFromRecipe();
       rebuildStudioModule();
+      switchModeImmediate("studio");
       showToast(`Loaded shared Grimoire (${decoded.heroName})`);
     } catch {
       // Ignore malformed hash
@@ -769,6 +1227,7 @@ function checkUrlParamsAndHash() {
       currentRecipe = decodeMoveToken(hash.slice(6));
       syncStudioControlsFromRecipe();
       rebuildStudioModule();
+      switchModeImmediate("studio");
       showToast(`Loaded shared Move: ${currentRecipe.name}`);
     } catch {
       // Ignore malformed hash
@@ -777,6 +1236,7 @@ function checkUrlParamsAndHash() {
 }
 
 function setReducedMotion(enabled) {
+  settings.reducedMotion = !!enabled;
   studioStage.reducedMotion = !!enabled;
   arenaStage.reducedMotion = !!enabled;
   const btn = $("btn-motion-toggle");
@@ -787,28 +1247,25 @@ function setReducedMotion(enabled) {
 }
 
 function setupMobileAndPwa() {
-  // iOS Safari WebAudio unlock on first touch/pointer/key gesture
   const unlockOnce = () => audio.unlock();
   window.addEventListener("touchstart", unlockOnce, { once: true, passive: true });
   window.addEventListener("pointerdown", unlockOnce, { once: true, passive: true });
   window.addEventListener("keydown", unlockOnce, { once: true, passive: true });
 
-  // Respect OS reduced-motion preference initially
   const mq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
   if (mq?.matches) setReducedMotion(true);
 
   $("btn-motion-toggle")?.addEventListener("click", () => {
     setReducedMotion(!studioStage.reducedMotion);
+    persistState();
   });
 
-  // Register offline Service Worker
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
       navigator.serviceWorker.register("/sw.js").catch(() => {});
     });
   }
 
-  // Chromium/Android install prompt
   let deferredPrompt = null;
   const installBtn = $("btn-install-pwa");
   window.addEventListener("beforeinstallprompt", (e) => {
@@ -824,7 +1281,6 @@ function setupMobileAndPwa() {
     installBtn.classList.add("hidden");
   });
 
-  // iOS Safari Add-to-Home-Screen hint (non-standalone iOS devices)
   const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const isStandalone = window.navigator.standalone === true || window.matchMedia?.("(display-mode: standalone)")?.matches;
   const dismissed = localStorage.getItem("chromaforge_ios_tip_dismissed") === "1";
@@ -842,19 +1298,18 @@ function setupMobileAndPwa() {
 }
 
 document.querySelectorAll(".tab-btn, .mob-tab-btn").forEach((btn) => {
-  btn.addEventListener("click", () => switchMode(btn.dataset.mode));
+  btn.addEventListener("click", () => navigateTo(btn.dataset.mode));
 });
 
 $("btn-audio-toggle").addEventListener("click", () => {
-  audio.muted = !audio.muted;
-  if (!audio.muted) audio.unlock();
-  const btn = $("btn-audio-toggle");
-  btn.textContent = audio.muted ? "SFX: OFF" : "SFX: ON";
-  btn.setAttribute("aria-pressed", audio.muted ? "true" : "false");
+  settings.muted = !settings.muted;
+  if (!settings.muted) audio.unlock();
+  applySettingsToRuntime();
+  persistState();
 });
 
 $("btn-share-build").addEventListener("click", async () => {
-  const token = encodeBuildToken(grimoire, "ChromaMancer");
+  const token = encodeBuildToken(grimoire, heroProfile.name || "ChromaMancer");
   const url = `${window.location.origin}${window.location.pathname}#grimoire=${token}`;
   window.history.replaceState(null, "", `#grimoire=${token}`);
   try {
@@ -865,22 +1320,19 @@ $("btn-share-build").addEventListener("click", async () => {
   }
 });
 
-$("btn-ghost-duel").addEventListener("click", () => {
-  const ghostMoves = [STARTER_RECIPES[4], STARTER_RECIPES[1], STARTER_RECIPES[5], STARTER_RECIPES[2]];
-  switchMode("arena");
-  startEncounter({ heroName: "Shadow Weaver (Ghost)", moves: ghostMoves });
-  showToast("Started Ghost Duel!");
-});
-
 // Boot
 populateStudioDropdowns();
 bindStudioEvents();
 bindArenaEvents();
 initCodex();
+initCharacterAndTitle();
+initSettingsModal();
 syncStudioControlsFromRecipe();
 rebuildStudioModule();
 setupMobileAndPwa();
+applySettingsToRuntime();
 checkUrlParamsAndHash();
+runBootSequence();
 
 // Expose read-only inspection metrics for automated E2E verification
 window.__CHROMAFORGE__ = {
@@ -890,7 +1342,11 @@ window.__CHROMAFORGE__ = {
   getEncounter: () => encounter,
   getCurrentRecipe: () => currentRecipe,
   getGrimoire: () => grimoire,
+  getHeroProfile: () => heroProfile,
+  getSettings: () => settings,
+  getLastRoll: () => encounter?.lastRoll ?? null,
   isReducedMotion: () => studioStage.reducedMotion,
+  skipBoot: finishBootScreen,
 };
 
 let lastTime = performance.now();
@@ -907,7 +1363,26 @@ function frameLoop(now) {
   const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
   lastTime = now;
 
-  if (activeMode === "studio") {
+  if (transitionCtrl.active) {
+    transitionCtrl.step(dt);
+    const trRgba = transitionCtrl.render();
+    if (trRgba) {
+      transitionImg.data.set(trRgba);
+      transitionCtx.putImageData(transitionImg, 0, 0);
+    }
+  }
+
+  if (activeMode === "title") {
+    titleStage.step(dt);
+    const rgba = titleStage.render();
+    titleImg.data.set(rgba);
+    titleCtx.putImageData(titleImg, 0, 0);
+  } else if (activeMode === "character") {
+    charPreviewStage.step(dt);
+    const rgba = charPreviewStage.render();
+    charImg.data.set(rgba);
+    charCtx.putImageData(charImg, 0, 0);
+  } else if (activeMode === "studio") {
     studioStage.step(dt);
     const rgba = studioStage.render();
     studioImg.data.set(rgba);

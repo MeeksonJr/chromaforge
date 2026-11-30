@@ -12,6 +12,18 @@ import { generateOklchRamp, blendPalettes } from "../../src/studio/palette-lab.j
 import { encodeBuildToken, decodeBuildToken, encodeMoveToken, decodeMoveToken } from "../../src/share/grimoire-codec.js";
 import { evaluateElementalCombo, CombatEncounter } from "../../src/game/combat-loop.js";
 import { ArenaStage, StudioStage } from "../../src/engine/stage.js";
+import { TransitionController } from "../../src/engine/transitions.js";
+import { TitleStage, CharacterPreviewStage } from "../../src/engine/title-stage.js";
+import {
+  HERO_CLASSES,
+  createHeroProfile,
+  computeDerivedStats,
+  applyHeroStatsToBalance,
+  rollD20,
+  DND_ENCOUNTERS,
+  resolveEncounterChoice,
+} from "../../src/game/rpg-system.js";
+import { TRANSITION_STYLES } from "../../src/share/settings.js";
 import { GAUNTLET_FLOORS } from "../../src/game/gauntlet.js";
 
 describe("ChromaForge Core Determinism & Recipe Compiler", () => {
@@ -231,5 +243,76 @@ describe("Weather Horizon Anchoring & Edge-to-Edge Scaling", () => {
       expect(rightEdge, `${weatherId} right edge coverage`).toBe(true);
       expect(horizonContact, `${weatherId} floor horizon contact at y=198`).toBe(true);
     }
+  });
+});
+
+describe("ChromaForge 2.0: D&D RPG System, d20 Engine & PixelFX Transitions", () => {
+  it("computes derived stats across all 5 Hero Classes and scales move balance", () => {
+    expect(Object.keys(HERO_CLASSES)).toHaveLength(5);
+    const artificer = createHeroProfile("volt_artificer");
+    const paladin = createHeroProfile("sun_paladin");
+
+    const artDerived = computeDerivedStats(artificer);
+    const palDerived = computeDerivedStats(paladin);
+    expect(palDerived.maxHp).toBeGreaterThan(artDerived.maxHp);
+    expect(artDerived.startupScale).toBeLessThan(palDerived.startupScale);
+    expect(palDerived.guardHeal).toBe(18);
+
+    const baseBal = analyzeMoveBalance(STARTER_RECIPES[0]);
+    const artBal = applyHeroStatsToBalance(baseBal, artificer, STARTER_RECIPES[0]);
+    expect(artBal.startupFrames).toBeLessThan(baseBal.startupFrames);
+  });
+
+  it("handles Nat 20, Nat 1, Advantage, and Disadvantage in rollD20", () => {
+    const nat20 = rollD20({ modifier: -2, dc: 25, rng: () => 0.99 });
+    expect(nat20.raw).toBe(20);
+    expect(nat20.isNat20).toBe(true);
+    expect(nat20.success).toBe(true);
+
+    const nat1 = rollD20({ modifier: 10, dc: 5, rng: () => 0.0 });
+    expect(nat1.raw).toBe(1);
+    expect(nat1.isNat1).toBe(true);
+    expect(nat1.success).toBe(false);
+
+    let seq = [0.1, 0.85];
+    const adv = rollD20({ advantage: true, rng: () => seq.shift() });
+    expect(adv.raw).toBe(18);
+
+    seq = [0.1, 0.85];
+    const dis = rollD20({ disadvantage: true, rng: () => seq.shift() });
+    expect(dis.raw).toBe(3);
+
+    const encRes = resolveEncounterChoice(DND_ENCOUNTERS[0].choices[0], createHeroProfile("void_warlock"), () => 0.95);
+    expect(encRes.succeeded).toBe(true);
+    expect(encRes.effect.bonusStat).toBe("int");
+  });
+
+  it("plays all 8 PixelFX transition styles cleanly and bypasses under reducedMotion", () => {
+    const ctrl = new TransitionController();
+    let swapped = false;
+    ctrl.play("transitions/diamond-wipe", () => (swapped = true), { reducedMotion: true });
+    expect(swapped).toBe(true);
+    expect(ctrl.active).toBe(false);
+
+    for (const style of TRANSITION_STYLES) {
+      let midFired = false;
+      ctrl.play(style.id, () => (midFired = true), { speed: 2.5, reducedMotion: false });
+      expect(ctrl.active).toBe(true);
+      for (let i = 0; i < 60 && ctrl.active; i++) {
+        ctrl.step(1 / 30);
+        if (i === 10) expect(ctrl.render()?.length).toBe(320 * 180 * 4);
+      }
+      expect(midFired, `${style.id} midpoint`).toBe(true);
+      expect(ctrl.active, `${style.id} completion`).toBe(false);
+    }
+
+    const title = new TitleStage(createHeroProfile("spellblade"));
+    title.step(1 / 30);
+    expect(title.render().some((v) => v > 0)).toBe(true);
+
+    const pedestal = new CharacterPreviewStage(createHeroProfile("frost_reaper"));
+    pedestal.triggerTestRoll({ raw: 20, isNat20: true, isNat1: false });
+    pedestal.step(1 / 30);
+    expect(pedestal.render().some((v) => v > 0)).toBe(true);
   });
 });

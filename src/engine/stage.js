@@ -17,6 +17,7 @@ import { rasterText, textWidth } from "../../vendor/pixelfx/src/core/font.js";
 import { hex } from "../../vendor/pixelfx/src/core/color.js";
 import { getEffect } from "./catalog.js";
 import { STAGE_W, STAGE_H, FLOOR_Y } from "./combatant.js";
+import { DiceRollerOverlay } from "./dice-overlay.js";
 
 function drawPixelText(frame, text, x, y, colorHex = "#ffffff", shadowHex = "#0b0a14", scale = 1, font = "mini") {
   const col = hex(colorHex);
@@ -87,7 +88,7 @@ function drawSkeletonOverlay(frame, pose, originX, originY, flip) {
  * and blits it edge-to-edge onto the 356x244 stage so sky spans 0..FLOOR_Y and ground snow/grass/pools
  * sit directly on FLOOR_Y instead of floating mid-air.
  */
-function blitWeatherLayer(weatherFx, weatherFrame, targetFrame, layer) {
+export function blitWeatherLayer(weatherFx, weatherFrame, targetFrame, layer, floorY = FLOOR_Y) {
   if (!weatherFx || !weatherFrame) return;
   const [ww, wh] = weatherFx.meta?.size ?? [320, 180];
   const [, woy] = weatherFx.meta?.origin ?? [160, 170];
@@ -97,8 +98,8 @@ function blitWeatherLayer(weatherFx, weatherFrame, targetFrame, layer) {
 
   const dstW = targetFrame.w;
   const dstH = targetFrame.h;
-  const groundOutH = woy < wh ? Math.min(dstH - FLOOR_Y, Math.round((wh - woy) * (FLOOR_Y / woy))) : 0;
-  const maxDstY = FLOOR_Y + groundOutH;
+  const groundOutH = woy < wh ? Math.min(dstH - floorY, Math.round((wh - woy) * (floorY / woy))) : 0;
+  const maxDstY = floorY + groundOutH;
 
   const sxTable = new Int32Array(dstW);
   for (let dx = 0; dx < dstW; dx++) {
@@ -112,9 +113,9 @@ function blitWeatherLayer(weatherFx, weatherFrame, targetFrame, layer) {
 
   for (let dy = 0; dy < maxDstY; dy++) {
     const sy =
-      dy < FLOOR_Y
-        ? Math.min(woy - 1, Math.floor((dy * woy) / FLOOR_Y))
-        : Math.min(wh - 1, woy + Math.floor(((dy - FLOOR_Y) * (wh - woy)) / Math.max(1, groundOutH)));
+      dy < floorY
+        ? Math.min(woy - 1, Math.floor((dy * woy) / floorY))
+        : Math.min(wh - 1, woy + Math.floor(((dy - floorY) * (wh - woy)) / Math.max(1, groundOutH)));
     const srcRow = sy * ww;
     const dstRow = dy * dstW;
 
@@ -352,6 +353,7 @@ export class ArenaStage {
     this.activeEffects = []; // { fx, layerMode, x, y, flip }
     this.popups = []; // { text, x, y, vy, age, life, color }
     this.transitionFx = null;
+    this.dice = new DiceRollerOverlay();
 
     this.stopT = 0;
     this.shakeT = 0;
@@ -426,6 +428,7 @@ export class ArenaStage {
   }
 
   step(dt, fighters = []) {
+    this.dice.step(dt);
     if (this.shakeT > 0) this.shakeT = Math.max(0, this.shakeT - dt);
     if (this.transitionFx) {
       this.transitionFx.update(dt);
@@ -485,6 +488,8 @@ export class ArenaStage {
       const tw = textWidth(p.text, "mini");
       drawPixelText(this.frame, p.text, Math.round(p.x - tw / 2), Math.round(p.y), p.color, "#0b0a14", 1, "mini");
     }
+
+    this.dice.draw(this.frame);
 
     if (this.transitionFx) {
       this.transitionFx.draw(this.frame, "front");

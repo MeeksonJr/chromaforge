@@ -51,6 +51,7 @@ import {
 } from "./game/deck-system.js";
 import { GauntletRun } from "./game/gauntlet.js";
 import { CombatEncounter } from "./game/combat-loop.js";
+import { FAMILIAR_CATALOG, FAMILIAR_LIST, CLASS_DEFAULT_FAMILIAR } from "./game/party-hazards.js";
 
 const appState = loadAppState();
 let settings = appState.settings;
@@ -761,6 +762,7 @@ function updateArenaHUD() {
   $("enemy-hp-track")?.setAttribute("aria-valuenow", String(enemy.hp));
   $("enemy-state-badge").textContent = enemy.state.toUpperCase();
   $("enemy-state-badge").className = `state-pill ${enemy.state}`;
+  $("enemy-phase-badge")?.classList.toggle("hidden", encounter.bossPhase < 2);
   $("enemy-status-tag").textContent = `Status: ${enemy.statusId ? enemy.statusId.replace("status/", "").toUpperCase() : "Normal"}`;
 
   const diceEl = $("arena-dice-readout");
@@ -798,10 +800,38 @@ function updateArenaHUD() {
   $("btn-hero-guard").disabled = !encounter.canHeroAct();
   $("btn-redraw-hand").disabled = !encounter.canHeroAct();
   $("btn-open-booster").disabled = (heroProfile.gold ?? 0) < 25;
+
+  const famCfg = FAMILIAR_CATALOG[encounter.getPreferredFamiliarId()] ?? FAMILIAR_CATALOG.wisp;
+  const sumBtn = $("btn-summon-familiar");
+  if (sumBtn) {
+    sumBtn.textContent = `Summon ${famCfg.name} (${famCfg.mpCost} MP)`;
+    sumBtn.disabled = !encounter.canHeroAct() || hero.mana < famCfg.mpCost;
+  }
+  const famBadge = $("familiar-badge");
+  if (famBadge) {
+    famBadge.textContent = encounter.allies.length
+      ? `Familiar: ${encounter.allies.map((a) => a.name).join(" + ")}`
+      : "Familiar: None";
+  }
+
+  const nextHaz = encounter.getNextHazardConfig();
+  const hazBtn = $("btn-deploy-hazard");
+  if (hazBtn) {
+    hazBtn.textContent = `Lay ${nextHaz.name} (${nextHaz.mpCost} MP)`;
+    hazBtn.disabled = !encounter.canHeroAct() || hero.mana < nextHaz.mpCost;
+  }
+  const hazBadge = $("hazard-badge");
+  if (hazBadge) {
+    hazBadge.textContent = encounter.hazards.length
+      ? `Hazards: ${encounter.hazards.length} (${encounter.hazards.map((h) => h.name).join(", ")})`
+      : "Hazards: 0";
+  }
 }
 
 function bindArenaEvents() {
   $("btn-hero-guard").addEventListener("click", () => encounter?.triggerHeroGuard());
+  $("btn-summon-familiar").addEventListener("click", () => encounter?.summonFamiliar());
+  $("btn-deploy-hazard").addEventListener("click", () => encounter?.deployHazard());
   $("btn-redraw-hand").addEventListener("click", () => {
     if (!encounter?.canHeroAct()) return;
     metamagicDeck.redrawHand();
@@ -884,6 +914,10 @@ function bindArenaEvents() {
     } else if (e.code === "Space") {
       e.preventDefault();
       encounter?.triggerHeroGuard();
+    } else if (e.key === "f" || e.key === "F") {
+      encounter?.summonFamiliar();
+    } else if (e.key === "h" || e.key === "H") {
+      encounter?.deployHazard();
     }
   });
 }
@@ -998,6 +1032,9 @@ function refreshHeroUI() {
 
   $("inp-hero-name").value = heroProfile.name;
   $("sel-hero-weapon").value = heroProfile.weapon;
+  const famId = heroProfile.familiarId ?? CLASS_DEFAULT_FAMILIAR[heroProfile.classId] ?? "wisp";
+  if ($("sel-hero-familiar")) $("sel-hero-familiar").value = famId;
+  if ($("char-familiar-desc")) $("char-familiar-desc").textContent = (FAMILIAR_CATALOG[famId] ?? FAMILIAR_CATALOG.wisp).desc;
   $("val-points-left").textContent = String(heroProfile.bonusPoints ?? 0);
 
   $("char-derived-grid").innerHTML = [
@@ -1063,6 +1100,14 @@ function refreshHeroUI() {
 
 function initCharacterAndTitle() {
   $("sel-hero-weapon").innerHTML = WEAPONS.map((w) => `<option value="${w}">${w === "none" ? "Barehanded" : w}</option>`).join("");
+  $("sel-hero-familiar").innerHTML = FAMILIAR_LIST.map(
+    (f) => `<option value="${f.id}">${f.name} (${f.mpCost} MP)</option>`
+  ).join("");
+  $("sel-hero-familiar").addEventListener("change", (e) => {
+    heroProfile.familiarId = e.target.value;
+    persistState();
+    refreshHeroUI();
+  });
 
   $("hero-tint-swatches").innerHTML = ARMOR_TINTS.map(
     (hexCol) => `<button class="tint-btn" data-tint="${hexCol}" style="background:${hexCol}" aria-label="Select armor tint ${hexCol}"></button>`
@@ -1091,6 +1136,7 @@ function initCharacterAndTitle() {
       heroProfile.tint = cls.tint;
       heroProfile.weapon = cls.weapon;
       heroProfile.twoHanded = cls.twoHanded;
+      heroProfile.familiarId = CLASS_DEFAULT_FAMILIAR[cls.id] ?? "wisp";
       heroProfile.stats = { ...cls.stats };
       heroProfile.bonusPoints = 6;
       persistState();

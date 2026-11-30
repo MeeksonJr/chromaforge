@@ -2,6 +2,7 @@
 // d20 Dice Engine (Advantage/Disadvantage/Nat20/Nat1), and Campfire Skill-Check Encounters.
 
 import { normalizeRecipe } from "../engine/recipe.js";
+import { CLASS_DEFAULT_FAMILIAR } from "./party-hazards.js";
 
 export const STAT_KEYS = ["str", "dex", "int", "wis", "con", "cha"];
 
@@ -83,6 +84,7 @@ export function createHeroProfile(classId = "spellblade", overrides = {}) {
     tint: overrides.tint ?? cls.tint,
     weapon: overrides.weapon ?? cls.weapon,
     twoHanded: overrides.twoHanded ?? cls.twoHanded,
+    familiarId: overrides.familiarId ?? CLASS_DEFAULT_FAMILIAR[cls.id] ?? "wisp",
     level: overrides.level ?? 1,
     bonusPoints: overrides.bonusPoints ?? 6,
     stats: { ...cls.stats, ...(overrides.stats ?? {}) },

@@ -31,6 +31,7 @@ export function createDefaultHeroProfile() {
     tint: "#4ce8d8",
     weapon: "sword",
     twoHanded: false,
+    familiarId: "wisp",
     level: 1,
     bonusPoints: 6,
     stats: { str: 12, dex: 12, int: 13, wis: 10, con: 12, cha: 10 },

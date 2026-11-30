@@ -27,6 +27,7 @@ import {
 } from "../../src/game/rpg-system.js";
 import { TRANSITION_STYLES } from "../../src/share/settings.js";
 import { GAUNTLET_FLOORS } from "../../src/game/gauntlet.js";
+import { FamiliarCompanion, FloorHazard } from "../../src/game/party-hazards.js";
 
 describe("ChromaForge Core Determinism & Recipe Compiler", () => {
   it("produces byte-identical Uint32Array color & light buffers for the same seed", () => {
@@ -371,6 +372,79 @@ describe("Holographic Deckbuilder, Metamagic & Multi-Level Audio", () => {
     for (const [name, params] of Object.entries(FOLEY_PRESETS)) {
       const pcm = zzfxGenerate(...params);
       expect(pcm.some((s) => Math.abs(s) > 0.005), `foley ${name} non-silent`).toBe(true);
+    }
+  });
+});
+
+describe("Milestone 2C: Familiars, Floor Hazards & 2-Phase Boss Transformations", () => {
+  it("scales FamiliarCompanion damage/heal with CHA and ticks cleanly", () => {
+    const baseBat = new FamiliarCompanion({ id: "bat", chaScore: 10 });
+    const highChaBat = new FamiliarCompanion({ id: "bat", chaScore: 16 });
+    expect(highChaBat.damage).toBeGreaterThan(baseBat.damage);
+    expect(highChaBat.healHp).toBeGreaterThan(baseBat.healHp);
+
+    let fired = false;
+    for (let i = 0; i < 60; i++) {
+      const res = highChaBat.step(1 / 30);
+      if (res.triggered) fired = true;
+    }
+    expect(fired).toBe(true);
+  });
+
+  it("triggers Knockback HAZARD SLAM! bonus damage when enemy is pushed into a deployed hazard", () => {
+    const logs = [];
+    const stage = new ArenaStage();
+    const enc = new CombatEncounter({
+      stage,
+      heroMoves: STARTER_RECIPES.slice(0, 4),
+      floorData: GAUNTLET_FLOORS[0],
+      onLog: (m) => logs.push(m),
+    });
+
+    const famRes = enc.summonFamiliar("wisp");
+    expect(famRes.ok).toBe(true);
+    expect(enc.allies).toHaveLength(1);
+
+    const hazRes = enc.deployHazard("toxic_puddle");
+    expect(hazRes.ok).toBe(true);
+    expect(enc.hazards).toHaveLength(1);
+
+    const hpBeforeSlam = enc.enemy.hp;
+    enc.enemy.applyHit({ push: 3.4 });
+    for (let i = 0; i < 15; i++) {
+      enc.step(1 / 30);
+      enc.render();
+    }
+    expect(enc.enemy.hp).toBeLessThan(hpBeforeSlam);
+    expect(logs.some((m) => m.includes("HAZARD SLAM!"))).toBe(true);
+  });
+
+  it("transforms Floor 5 Hollow Archon into Phase II Eclipse Awakened below 50% HP", () => {
+    const logs = [];
+    const stage = new ArenaStage();
+    const enc = new CombatEncounter({
+      stage,
+      heroMoves: STARTER_RECIPES.slice(0, 4),
+      floorData: GAUNTLET_FLOORS[4],
+      onLog: (m) => logs.push(m),
+    });
+
+    expect(enc.bossPhase).toBe(1);
+    expect(enc.enemy.weapon).toBe("greatsword");
+
+    enc.enemy.hp = Math.floor(enc.enemy.maxHp * 0.45);
+    const triggered = enc._maybeTriggerPhase2();
+    expect(triggered).toBe(true);
+    expect(enc.bossPhase).toBe(2);
+    expect(enc.enemy.name).toContain("Eclipse Awakened");
+    expect(enc.enemy.weapon).toBe("scythe");
+    expect(enc.enemyMoves.length).toBeGreaterThanOrEqual(3);
+    expect(logs.some((m) => m.includes("ECLIPSE AWAKENED"))).toBe(true);
+
+    // Ensure Phase II renders without runtime error
+    for (let i = 0; i < 10; i++) {
+      enc.step(1 / 30);
+      enc.render();
     }
   });
 });

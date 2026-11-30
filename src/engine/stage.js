@@ -350,6 +350,8 @@ export class ArenaStage {
     this.weatherFx = null;
     this.weatherFrame = null;
     this.critters = [];
+    this.allies = [];
+    this.hazards = [];
     this.activeEffects = []; // { fx, layerMode, x, y, flip }
     this.popups = []; // { text, x, y, vy, age, life, color }
     this.transitionFx = null;
@@ -393,6 +395,22 @@ export class ArenaStage {
         };
       })
       .filter(Boolean);
+  }
+
+  addCritter(c, seedOffset = 0) {
+    const mod = getEffect(c?.id);
+    if (!mod) return;
+    this.critters.push({
+      fx: createFx(mod, { x: c.x, y: c.y, flip: !!c.flip, seed: 60 + this.critters.length + seedOffset }),
+    });
+  }
+
+  setAllies(list = []) {
+    this.allies = Array.isArray(list) ? [...list] : [];
+  }
+
+  setHazards(list = []) {
+    this.hazards = Array.isArray(list) ? [...list] : [];
   }
 
   playTransition(transitionId = "transitions/diamond-wipe") {
@@ -469,9 +487,19 @@ export class ArenaStage {
     if (this.weatherFx) blitWeatherLayer(this.weatherFx, this.weatherFrame, this.frame, "back");
     for (const fx of this.activeEffects) fx.draw(this.frame, "back");
 
+    for (const h of this.hazards) {
+      h.fx?.draw(this.frame, "back");
+      h.fx?.draw(this.frame, "front");
+    }
+
     for (const c of this.critters) {
       c.fx.draw(this.frame, "back");
       c.fx.draw(this.frame, "front");
+    }
+
+    for (const a of this.allies) {
+      a.fx?.draw(this.frame, "back");
+      a.fx?.draw(this.frame, "front");
     }
 
     for (const fighter of fighters) {

@@ -144,6 +144,11 @@
               </div>
             </div>
             <div class="field-group">
+              <label for="sel-hero-familiar">Companion Familiar (critters/*)</label>
+              <select id="sel-hero-familiar" data-testid="sel-hero-familiar"></select>
+              <small id="char-familiar-desc" class="muted"></small>
+            </div>
+            <div class="field-group">
               <label>Armor Tint</label>
               <div id="hero-tint-swatches" class="tint-swatches" data-testid="hero-tint-swatches"></div>
             </div>
@@ -402,6 +407,7 @@
           <div class="fighter-hud right">
             <div class="hud-row">
               <span id="enemy-state-badge" class="state-pill">IDLE</span>
+              <span id="enemy-phase-badge" class="pill hidden" data-testid="enemy-phase-badge">PHASE II</span>
               <strong id="enemy-hud-name" data-testid="enemy-hud-name">Ember Sentinel</strong>
             </div>
             <div id="enemy-hp-track" class="bar-track" role="progressbar" aria-label="Enemy HP" aria-valuemin="0" aria-valuemax="170" aria-valuenow="170">
@@ -418,6 +424,17 @@
           <div class="arena-side-log">
             <h3>Combat Log</h3>
             <div id="combat-log" class="combat-log" data-testid="combat-log" aria-live="polite"></div>
+          </div>
+        </div>
+
+        <div class="tactics-bar" aria-label="Party Familiars and Floor Hazards">
+          <div class="tactics-group">
+            <button id="btn-summon-familiar" class="btn btn-mini btn-primary" data-testid="btn-summon-familiar">Summon Familiar (18 MP)</button>
+            <span id="familiar-badge" class="telemetry" data-testid="familiar-badge">Familiar: None</span>
+          </div>
+          <div class="tactics-group">
+            <button id="btn-deploy-hazard" class="btn btn-mini btn-ghost" data-testid="btn-deploy-hazard">Lay Floor Hazard (14 MP)</button>
+            <span id="hazard-badge" class="telemetry" data-testid="hazard-badge">Hazards: 0</span>
           </div>
         </div>
 

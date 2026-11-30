@@ -29,6 +29,7 @@ test.describe("ChromaForge End-to-End Verification", () => {
     await expect(page.getByTestId("now-playing-badge")).toContainText("Hall of Archetypes");
     await page.getByTestId("inp-hero-name").fill("Vexia");
     await page.getByTestId("class-card-frost_reaper").click();
+    await page.getByTestId("sel-hero-familiar").selectOption("flying_skull");
     await page.getByTestId("btn-inc-int").click();
     await expect(page.getByTestId("stat-val-int")).toHaveText("14");
     await page.getByTestId("btn-test-d20").click();
@@ -85,6 +86,12 @@ test.describe("ChromaForge End-to-End Verification", () => {
     await expect(page.getByTestId("arena-canvas")).toBeVisible({ timeout: 5000 });
     await expect(page.getByTestId("now-playing-badge")).toContainText("Cinder Skirmish");
     await expect(page.getByTestId("enemy-hud-name")).toHaveText("Ember Sentinel");
+
+    await page.getByTestId("btn-summon-familiar").click();
+    await expect(page.getByTestId("familiar-badge")).toContainText("Cinder Skull");
+
+    await page.getByTestId("btn-deploy-hazard").click();
+    await expect(page.getByTestId("hazard-badge")).toContainText("Hazards: 1");
 
     await page.getByTestId("meta-card-0").click();
     await expect(page.getByTestId("active-metamagic-pill")).toBeVisible();
@@ -153,11 +160,13 @@ test.describe("ChromaForge End-to-End Verification", () => {
     const panelBox = await page.locator(".panel-left").boundingBox();
     expect(canvasBox.y).toBeLessThan(panelBox.y);
 
-    // 6. Navigate to Campaign via mobile bottom nav, verify zero overflow with Deck Bar, prime Metamagic & cast Move 1
+    // 6. Navigate to Campaign via mobile bottom nav, verify zero overflow with Tactics Bar + Deck Bar, prime Metamagic & cast Move 1
     await page.getByTestId("mob-tab-arena").tap();
     await expect(page.getByTestId("arena-canvas")).toBeVisible();
     const arenaOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
     expect(arenaOverflow).toBe(false);
+    expect((await page.getByTestId("btn-summon-familiar").boundingBox()).height).toBeGreaterThanOrEqual(44);
+    expect((await page.getByTestId("btn-deploy-hazard").boundingBox()).height).toBeGreaterThanOrEqual(44);
 
     await page.getByTestId("meta-card-0").tap();
     await expect(page.getByTestId("active-metamagic-pill")).toBeVisible();

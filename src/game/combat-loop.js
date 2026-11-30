@@ -14,6 +14,14 @@ import {
   rollD20,
 } from "./rpg-system.js";
 import { MetamagicDeck, applyMetamagicToRecipe } from "./deck-system.js";
+import {
+  FAMILIAR_CATALOG,
+  HAZARD_CATALOG,
+  HAZARD_CYCLE,
+  CLASS_DEFAULT_FAMILIAR,
+  FamiliarCompanion,
+  FloorHazard,
+} from "./party-hazards.js";
 
 const HEAVY_STANCES = new Set(["ground_slam", "overhead_cleave", "scythe_reap"]);
 const HEAVY_WEAPONS = new Set(["hammer", "greatsword", "scythe"]);
@@ -120,9 +128,23 @@ export class CombatEncounter {
       maxMana: 100,
     });
 
+    this.floorData = floorData;
+    this.enemyConfig = enemyCfg;
+    this.bossPhase = 1;
+    this.bossPhase2Triggered = false;
+    this.allies = [];
+    this.hazards = [];
+    this.nextHazardIndex = 0;
+
     this.stage.setBackdrop(floorData?.backdrop ?? "ground");
     this.stage.setWeather(floorData?.weather ?? "none");
     this.stage.setCritters(enemyCfg.critters ?? []);
+    this.stage.setAllies(this.allies);
+    if (!ghostDuel && enemyCfg?.startingHazard) {
+      const sh = enemyCfg.startingHazard;
+      this.hazards.push(new FloorHazard({ id: sh.id, x: sh.x ?? 268, y: FLOOR_Y, owner: sh.owner ?? "enemy" }));
+    }
+    this.stage.setHazards(this.hazards);
     this.stage.playTransition("transitions/diamond-wipe");
 
     // rot.js Speed Scheduler for AI intent cadence
@@ -184,6 +206,70 @@ export class CombatEncounter {
     this.stage.addPopup(card.name.toUpperCase(), this.hero.currentX(), FLOOR_Y - 52, "#f53cd1");
     this.log(`Primed Metamagic [${card.name}]: ${card.desc}`);
     return { ok: true, card };
+  }
+
+  getPreferredFamiliarId() {
+    return this.heroProfile.familiarId ?? CLASS_DEFAULT_FAMILIAR[this.heroProfile.classId] ?? "wisp";
+  }
+
+  getNextHazardConfig() {
+    const id = HAZARD_CYCLE[this.nextHazardIndex % HAZARD_CYCLE.length];
+    return HAZARD_CATALOG[id] ?? HAZARD_CATALOG.toxic_puddle;
+  }
+
+  summonFamiliar(familiarId = null) {
+    if (!this.canHeroAct()) return { ok: false, reason: "busy" };
+    const fid = familiarId ?? this.getPreferredFamiliarId();
+    const cfg = FAMILIAR_CATALOG[fid] ?? FAMILIAR_CATALOG.wisp;
+    if (this.hero.mana < cfg.mpCost) {
+      this.stage.addPopup("LOW MANA", this.hero.currentX(), FLOOR_Y - 46, "#ff5a50");
+      return { ok: false, reason: "mana" };
+    }
+    this.hero.mana -= cfg.mpCost;
+    if (this.allies.length >= 2) this.allies.shift();
+    const fam = new FamiliarCompanion({
+      id: cfg.id,
+      x: 108 + this.allies.length * 18,
+      chaScore: this.heroProfile.stats?.cha ?? 10,
+      seed: 71 + this.allies.length * 7,
+    });
+    this.allies.push(fam);
+    this.stage.setAllies(this.allies);
+
+    const sumFx = getEffect("spawn/summon-rise");
+    if (sumFx) this.stage.spawnEffect(sumFx, { x: fam.x, y: FLOOR_Y, seed: 13 });
+    this.audio?.playFoley("card_play");
+    this.stage.addPopup(`SUMMON ${cfg.name.toUpperCase()}!`, fam.x, FLOOR_Y - 48, cfg.color);
+    this.log(`Summoned ${cfg.name} (${fam.damage} DMG/tick, CHA-scaled)!`);
+    return { ok: true, familiar: fam };
+  }
+
+  deployHazard(hazardId = null) {
+    if (!this.canHeroAct()) return { ok: false, reason: "busy" };
+    const hid = hazardId ?? HAZARD_CYCLE[this.nextHazardIndex++ % HAZARD_CYCLE.length];
+    const cfg = HAZARD_CATALOG[hid] ?? HAZARD_CATALOG.toxic_puddle;
+    if (this.hero.mana < cfg.mpCost) {
+      this.stage.addPopup("LOW MANA", this.hero.currentX(), FLOOR_Y - 46, "#ff5a50");
+      return { ok: false, reason: "mana" };
+    }
+    this.hero.mana -= cfg.mpCost;
+    this._spawnFloorHazard(cfg.id, 278, "hero");
+    this.audio?.playFoley("card_play");
+    this.stage.addPopup(`${cfg.name.toUpperCase()}!`, 278, FLOOR_Y - 46, cfg.color);
+    this.log(`Deployed ${cfg.name} in the enemy lane — knock them into it for a HAZARD SLAM!`);
+    return { ok: true, hazard: this.hazards[this.hazards.length - 1] };
+  }
+
+  _spawnFloorHazard(hazardId, x = 278, owner = "hero") {
+    const ownedCount = this.hazards.filter((h) => h.owner === owner).length;
+    if (ownedCount >= 2) {
+      const idx = this.hazards.findIndex((h) => h.owner === owner);
+      if (idx >= 0) this.hazards.splice(idx, 1);
+    }
+    const haz = new FloorHazard({ id: hazardId, x, y: FLOOR_Y, owner, seed: 83 + this.hazards.length * 9 });
+    this.hazards.push(haz);
+    this.stage.setHazards(this.hazards);
+    return haz;
   }
 
   castHeroMove(slotIndex) {
@@ -404,7 +490,59 @@ export class CombatEncounter {
       this.audio?.playFoley("heavy_impact");
     }
 
-    // Check Victory / Defeat
+    // 2-Phase Boss Transformation check at <= 50% HP
+    if (defender === this.enemy) {
+      this._maybeTriggerPhase2();
+    }
+
+    this._checkOutcome();
+  }
+
+  _maybeTriggerPhase2() {
+    const p2 = this.enemyConfig?.phase2;
+    if (!p2 || this.bossPhase2Triggered || this.enemy.hp <= 0 || this.enemy.hp > this.enemy.maxHp * 0.5) {
+      return false;
+    }
+    this.bossPhase2Triggered = true;
+    this.bossPhase = 2;
+
+    if (p2.name) this.enemy.name = p2.name;
+    if (p2.tint) this.enemy.setTint(p2.tint);
+    if (p2.weapon) this.enemy.weapon = p2.weapon;
+    if (p2.twoHanded !== undefined) this.enemy.twoHanded = !!p2.twoHanded;
+
+    this.enemy.clearPoseTrack();
+    this.enemy.state = "idle";
+    this.enemyAction = null;
+
+    if (Array.isArray(p2.bonusMoves) && p2.bonusMoves.length) {
+      this.enemyMoves.push(...p2.bonusMoves.map((m) => normalizeRecipe(m)));
+    }
+    if (p2.weather) {
+      this.stage.setWeather(p2.weather);
+    }
+    if (p2.transitionFx) {
+      this.stage.playTransition(p2.transitionFx);
+    }
+    const summonMod = getEffect(p2.summonFx ?? "spawn/summon-rise");
+    if (summonMod) {
+      this.stage.spawnEffect(summonMod, { x: this.enemy.baseX, y: FLOOR_Y, flip: true, seed: 37 });
+    }
+    if (Array.isArray(p2.summonCritters)) {
+      p2.summonCritters.forEach((c, idx) => this.stage.addCritter(c, idx));
+    }
+    if (p2.hazardId) {
+      this._spawnFloorHazard(p2.hazardId, 264, "enemy");
+    }
+
+    this.audio?.playFoley("interrupt_crit");
+    this.stage.triggerHitStop(0.18, 0.35, 5);
+    this.stage.addPopup("PHASE II AWAKENED!", 178, 72, "#f53cd1");
+    this.log(p2.battleCry ?? `${this.enemy.name} enters Phase II!`);
+    return true;
+  }
+
+  _checkOutcome() {
     if (this.enemy.hp <= 0 && !this.outcome) {
       this.outcome = "victory";
       const deathFx = getEffect("spawn/shatter-death");
@@ -413,13 +551,17 @@ export class CombatEncounter {
       this.audio?.playFoley("victory_fanfare");
       this.log(`${this.enemy.name} defeated!`);
       this.onEnd?.("victory");
-    } else if (this.hero.hp <= 0 && !this.outcome) {
+      return true;
+    }
+    if (this.hero.hp <= 0 && !this.outcome) {
       this.outcome = "defeat";
       this.stage.addPopup("DEFEATED", 178, 84, "#ff5a50");
       this.audio?.playFoley("defeat_sting");
       this.log("You fell in the Gauntlet.");
       this.onEnd?.("defeat");
+      return true;
     }
+    return false;
   }
 
   step(dt) {
@@ -431,6 +573,97 @@ export class CombatEncounter {
     // Passive mana regen
     if (!this.outcome) {
       this.hero.mana = Math.min(this.hero.maxMana, this.hero.mana + 9.5 * dt);
+    }
+
+    // Step allied critters/* Familiars
+    if (!this.outcome && this.allies.length) {
+      let alliesChanged = false;
+      for (let i = this.allies.length - 1; i >= 0; i--) {
+        const ally = this.allies[i];
+        const res = ally.step(dt);
+        if (res.triggered && !this.outcome && this.enemy.hp > 0) {
+          this.enemy.hp = Math.max(0, this.enemy.hp - res.damage);
+          this.enemy.flashT = Math.max(this.enemy.flashT, 0.06);
+          if (res.statusFxId) this.enemy.setStatus(res.statusFxId, 3.0);
+          const impMod = res.impactFxId ? getEffect(res.impactFxId) : null;
+          if (impMod) {
+            this.stage.spawnEffect(impMod, { x: this.enemy.currentX(), y: FLOOR_Y - 12, flip: false, seed: 61 });
+          }
+          this.stage.addPopup(`-${res.damage}`, this.enemy.currentX(), FLOOR_Y - 40, res.color);
+          if (res.healHp > 0) {
+            this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + res.healHp);
+            this.stage.addPopup(`+${res.healHp}HP`, this.hero.currentX(), FLOOR_Y - 44, "#7ee88a");
+          }
+          if (res.manaRestore > 0) {
+            this.hero.mana = Math.min(this.hero.maxMana, this.hero.mana + res.manaRestore);
+            this.stage.addPopup(`+${res.manaRestore}MP`, this.hero.currentX(), FLOOR_Y - 44, "#7cc8ff");
+          }
+          if (res.spawnHazardId && this.hazards.filter((h) => h.owner === "hero").length < 2) {
+            this._spawnFloorHazard(res.spawnHazardId, 276, "hero");
+          }
+          this.log(`${ally.name} strikes for ${res.damage} DMG!`);
+          this._maybeTriggerPhase2();
+          if (this._checkOutcome()) break;
+        }
+        if (res.expired) {
+          this.allies.splice(i, 1);
+          alliesChanged = true;
+        }
+      }
+      if (alliesChanged) this.stage.setAllies(this.allies);
+    }
+
+    // Step persistent Floor Hazards & check Knockback Hazard Slams
+    if (!this.outcome && this.hazards.length) {
+      let hazardsChanged = false;
+      for (let i = this.hazards.length - 1; i >= 0; i--) {
+        const haz = this.hazards[i];
+        const res = haz.step(dt);
+
+        if (haz.owner === "hero" && !this.outcome && this.enemy.hp > 0) {
+          if (haz.checkKnockbackSlam(this.enemy)) {
+            this.enemy.hp = Math.max(0, this.enemy.hp - haz.slamDamage);
+            this.enemy.applyHit({
+              push: 0.6,
+              flash: 0.08,
+              skin: haz.skin,
+              skinDur: 3.5,
+              shiver: 0.25,
+              statusFxId: haz.statusFxId,
+            });
+            const sparkMod = getEffect("impacts/hit-spark");
+            if (sparkMod) this.stage.spawnEffect(sparkMod, { x: this.enemy.currentX(), y: FLOOR_Y - 12, seed: 53 });
+            this.audio?.playFoley("heavy_impact");
+            this.stage.triggerHitStop(0.11, 0.2, 3);
+            this.stage.addPopup(`HAZARD SLAM! -${haz.slamDamage}`, this.enemy.currentX(), FLOOR_Y - 62, haz.color);
+            this.log(`HAZARD SLAM! Knocked ${this.enemy.name} into ${haz.name} for +${haz.slamDamage} DMG!`);
+            this._maybeTriggerPhase2();
+            if (this._checkOutcome()) break;
+          } else if (res.tickReady && haz.overlaps(this.enemy)) {
+            this.enemy.hp = Math.max(0, this.enemy.hp - haz.tickDamage);
+            if (haz.statusFxId) this.enemy.setStatus(haz.statusFxId, 3.0);
+            this.stage.addPopup(`-${haz.tickDamage}`, this.enemy.currentX(), FLOOR_Y - 36, haz.color);
+            this._maybeTriggerPhase2();
+            if (this._checkOutcome()) break;
+          }
+        } else if (haz.owner === "enemy" && !this.outcome && this.hero.hp > 0) {
+          if (haz.checkKnockbackSlam(this.hero)) {
+            const rawSlam = Math.round(haz.slamDamage * 0.6);
+            const finalSlam = this.heroGuardT > 0 ? Math.max(4, Math.round(rawSlam * 0.35)) : rawSlam;
+            this.hero.hp = Math.max(0, this.hero.hp - finalSlam);
+            if (haz.statusFxId) this.hero.setStatus(haz.statusFxId, 2.6);
+            this.stage.addPopup(`HAZARD! -${finalSlam}`, this.hero.currentX(), FLOOR_Y - 54, "#ff9b4a");
+            this.log(`${haz.name} singes ${this.hero.name} (-${finalSlam} HP)!`);
+            if (this._checkOutcome()) break;
+          }
+        }
+
+        if (res.expired) {
+          this.hazards.splice(i, 1);
+          hazardsChanged = true;
+        }
+      }
+      if (hazardsChanged) this.stage.setHazards(this.hazards);
     }
 
     // Stun recovery

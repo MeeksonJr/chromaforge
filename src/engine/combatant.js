@@ -63,6 +63,10 @@ export class CombatantRig {
     }
   }
 
+  setTint(hexStr) {
+    this.tint = hexStr ? hex(hexStr) : null;
+  }
+
   setStatus(statusFxId, dur = 4.0) {
     const mod = getEffect(statusFxId);
     if (!mod) return;

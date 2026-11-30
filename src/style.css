@@ -1522,10 +1522,40 @@ canvas {
   box-shadow: 0 0 14px rgba(76, 232, 216, 0.2), inset 0 0 14px rgba(245, 60, 209, 0.15);
 }
 
+/* ==================== PARTY TACTICS BAR & FLOOR HAZARDS ==================== */
+.tactics-bar {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 8px 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tactics-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 @media (max-width: 900px) {
   .metamagic-hand,
   .booster-grid {
     grid-template-columns: 1fr;
+  }
+
+  .tactics-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .tactics-group .btn {
+    min-height: 44px;
+    flex: 1 1 140px;
   }
 }
 

@@ -104,6 +104,7 @@ export class StudioStage {
     this.showTarget = true;
     this.showSkeleton = false;
     this.onionSkin = false;
+    this.reducedMotion = false;
     this.prevPose = null;
 
     this.onAudioEvent = null;
@@ -241,8 +242,8 @@ export class StudioStage {
 
     composite(this.frame, this.rgba, this.bgCache);
 
-    // Apply screen shake offset into a shifted copy if shaking
-    const [sx, sy] = this.act ? this.act.shake : [0, 0];
+    // Apply screen shake offset into a shifted copy if shaking (suppressed under reducedMotion)
+    const [sx, sy] = this.act && !this.reducedMotion ? this.act.shake : [0, 0];
     if (sx || sy) {
       const copy = new Uint8ClampedArray(this.rgba);
       for (let y = 0; y < this.h; y++) {
@@ -283,6 +284,7 @@ export class ArenaStage {
     this.shakeT = 0;
     this.shake0 = 0;
     this.shakeAmp = 0;
+    this.reducedMotion = false;
     this.lastRenderMs = 0;
   }
 
@@ -340,7 +342,7 @@ export class ArenaStage {
   }
 
   get shakeOffset() {
-    if (this.shakeT <= 0 || this.shake0 <= 0) return [0, 0];
+    if (this.reducedMotion || this.shakeT <= 0 || this.shake0 <= 0) return [0, 0];
     const k = this.shakeAmp * (this.shakeT / this.shake0);
     const f = Math.floor(this.shakeT * 60);
     return [Math.round(Math.sin(f * 2.4) * k), Math.round(Math.cos(f * 3.7) * k * 0.7)];

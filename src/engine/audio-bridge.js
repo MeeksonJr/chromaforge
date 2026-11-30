@@ -245,6 +245,26 @@ export class AudioBridge {
     return this.ctx;
   }
 
+  /**
+   * Unlocks WebAudio on iOS Safari / mobile browsers inside a user tap/pointer gesture.
+   */
+  unlock() {
+    if (typeof window === "undefined") return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    if (!this.ctx) this.ctx = new AC();
+    if (this.ctx.state === "suspended") this.ctx.resume().catch(() => {});
+    try {
+      const buf = this.ctx.createBuffer(1, 1, SAMPLE_RATE);
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(this.ctx.destination);
+      src.start(0);
+    } catch {
+      // Ignore if AudioContext cannot start yet
+    }
+  }
+
   playParams(params) {
     const ctx = this.ensureContext();
     if (!ctx || this.muted) return;

@@ -550,7 +550,8 @@ function renderArenaMoveCards() {
 
   el.querySelectorAll(".move-card").forEach((btn) => {
     btn.addEventListener("click", () => {
-      encounter?.castHeroMove(Number(btn.dataset.castSlot));
+      const res = encounter?.castHeroMove(Number(btn.dataset.castSlot));
+      if (res?.ok && !arenaStage.reducedMotion) navigator.vibrate?.(18);
     });
   });
 }
@@ -560,14 +561,22 @@ function updateArenaHUD() {
   const { hero, enemy } = encounter;
   $("hero-hp-bar").style.width = `${(hero.hp / hero.maxHp) * 100}%`;
   $("hero-hp-text").textContent = `${hero.hp} / ${hero.maxHp}`;
+  $("hero-hp-track")?.setAttribute("aria-valuemax", String(hero.maxHp));
+  $("hero-hp-track")?.setAttribute("aria-valuenow", String(hero.hp));
+
   $("hero-mp-bar").style.width = `${(hero.mana / hero.maxMana) * 100}%`;
   $("hero-mp-text").textContent = `${Math.floor(hero.mana)} / ${hero.maxMana} MP`;
+  $("hero-mp-track")?.setAttribute("aria-valuemax", String(hero.maxMana));
+  $("hero-mp-track")?.setAttribute("aria-valuenow", String(Math.floor(hero.mana)));
+
   $("hero-state-badge").textContent = hero.state.toUpperCase();
   $("hero-state-badge").className = `state-pill ${hero.state}`;
 
   $("enemy-hud-name").textContent = enemy.name;
   $("enemy-hp-bar").style.width = `${(enemy.hp / enemy.maxHp) * 100}%`;
   $("enemy-hp-text").textContent = `${enemy.hp} / ${enemy.maxHp}`;
+  $("enemy-hp-track")?.setAttribute("aria-valuemax", String(enemy.maxHp));
+  $("enemy-hp-track")?.setAttribute("aria-valuenow", String(enemy.hp));
   $("enemy-state-badge").textContent = enemy.state.toUpperCase();
   $("enemy-state-badge").className = `state-pill ${enemy.state}`;
   $("enemy-status-tag").textContent = `Status: ${enemy.statusId ? enemy.statusId.replace("status/", "").toUpperCase() : "Normal"}`;
@@ -718,10 +727,15 @@ function loadCodexPreview() {
     .join("");
 }
 
-// ==================== MODE ROUTING, SHARE & MAIN LOOP ====================
+// ==================== MODE ROUTING, PWA, ACCESSIBILITY & MAIN LOOP ====================
 function switchMode(mode) {
+  if (!["studio", "arena", "codex"].includes(mode)) return;
   activeMode = mode;
-  document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
+  document.querySelectorAll(".tab-btn, .mob-tab-btn").forEach((b) => {
+    const on = b.dataset.mode === mode;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-selected", on ? "true" : "false");
+  });
   document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
   $(`view-${mode}`).classList.add("active");
 
@@ -732,7 +746,11 @@ function switchMode(mode) {
   }
 }
 
-function checkUrlHash() {
+function checkUrlParamsAndHash() {
+  const modeParam = new URLSearchParams(window.location.search).get("mode");
+  if (modeParam && ["studio", "arena", "codex"].includes(modeParam)) {
+    switchMode(modeParam);
+  }
   const hash = window.location.hash || "";
   if (hash.startsWith("#grimoire=")) {
     try {
@@ -758,13 +776,81 @@ function checkUrlHash() {
   }
 }
 
-document.querySelectorAll(".tab-btn").forEach((btn) => {
+function setReducedMotion(enabled) {
+  studioStage.reducedMotion = !!enabled;
+  arenaStage.reducedMotion = !!enabled;
+  const btn = $("btn-motion-toggle");
+  if (btn) {
+    btn.textContent = enabled ? "Motion: REDUCED" : "Motion: ON";
+    btn.setAttribute("aria-pressed", enabled ? "true" : "false");
+  }
+}
+
+function setupMobileAndPwa() {
+  // iOS Safari WebAudio unlock on first touch/pointer/key gesture
+  const unlockOnce = () => audio.unlock();
+  window.addEventListener("touchstart", unlockOnce, { once: true, passive: true });
+  window.addEventListener("pointerdown", unlockOnce, { once: true, passive: true });
+  window.addEventListener("keydown", unlockOnce, { once: true, passive: true });
+
+  // Respect OS reduced-motion preference initially
+  const mq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  if (mq?.matches) setReducedMotion(true);
+
+  $("btn-motion-toggle")?.addEventListener("click", () => {
+    setReducedMotion(!studioStage.reducedMotion);
+  });
+
+  // Register offline Service Worker
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    });
+  }
+
+  // Chromium/Android install prompt
+  let deferredPrompt = null;
+  const installBtn = $("btn-install-pwa");
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+    installBtn?.classList.remove("hidden");
+  });
+  installBtn?.addEventListener("click", async () => {
+    if (!deferredPrompt) return;
+    deferredPrompt.prompt();
+    await deferredPrompt.userChoice.catch(() => {});
+    deferredPrompt = null;
+    installBtn.classList.add("hidden");
+  });
+
+  // iOS Safari Add-to-Home-Screen hint (non-standalone iOS devices)
+  const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const isStandalone = window.navigator.standalone === true || window.matchMedia?.("(display-mode: standalone)")?.matches;
+  const dismissed = localStorage.getItem("chromaforge_ios_tip_dismissed") === "1";
+  if (isIos && !isStandalone && !dismissed) {
+    $("ios-install-banner")?.classList.remove("hidden");
+  }
+  $("btn-dismiss-ios")?.addEventListener("click", () => {
+    $("ios-install-banner")?.classList.add("hidden");
+    try {
+      localStorage.setItem("chromaforge_ios_tip_dismissed", "1");
+    } catch {
+      // Ignore storage quota errors
+    }
+  });
+}
+
+document.querySelectorAll(".tab-btn, .mob-tab-btn").forEach((btn) => {
   btn.addEventListener("click", () => switchMode(btn.dataset.mode));
 });
 
 $("btn-audio-toggle").addEventListener("click", () => {
   audio.muted = !audio.muted;
-  $("btn-audio-toggle").textContent = audio.muted ? "SFX: OFF" : "SFX: ON";
+  if (!audio.muted) audio.unlock();
+  const btn = $("btn-audio-toggle");
+  btn.textContent = audio.muted ? "SFX: OFF" : "SFX: ON";
+  btn.setAttribute("aria-pressed", audio.muted ? "true" : "false");
 });
 
 $("btn-share-build").addEventListener("click", async () => {
@@ -793,7 +879,8 @@ bindArenaEvents();
 initCodex();
 syncStudioControlsFromRecipe();
 rebuildStudioModule();
-checkUrlHash();
+setupMobileAndPwa();
+checkUrlParamsAndHash();
 
 // Expose read-only inspection metrics for automated E2E verification
 window.__CHROMAFORGE__ = {
@@ -803,10 +890,20 @@ window.__CHROMAFORGE__ = {
   getEncounter: () => encounter,
   getCurrentRecipe: () => currentRecipe,
   getGrimoire: () => grimoire,
+  isReducedMotion: () => studioStage.reducedMotion,
 };
 
 let lastTime = performance.now();
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) lastTime = performance.now();
+});
+
 function frameLoop(now) {
+  if (document.hidden) {
+    lastTime = now;
+    requestAnimationFrame(frameLoop);
+    return;
+  }
   const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
   lastTime = now;
 

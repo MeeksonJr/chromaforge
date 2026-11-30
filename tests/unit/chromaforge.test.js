@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest";
+import { readFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
 import { unzipSync, strFromU8 } from "fflate";
 import { createFrame, createFx, PAL, fit } from "../../vendor/pixelfx/src/core/index.js";
 import { STARTER_RECIPES, compileRecipe, normalizeRecipe } from "../../src/engine/recipe.js";
@@ -9,7 +11,7 @@ import { exportMoveBundleZip } from "../../src/studio/exporter.js";
 import { generateOklchRamp, blendPalettes } from "../../src/studio/palette-lab.js";
 import { encodeBuildToken, decodeBuildToken, encodeMoveToken, decodeMoveToken } from "../../src/share/grimoire-codec.js";
 import { evaluateElementalCombo, CombatEncounter } from "../../src/game/combat-loop.js";
-import { ArenaStage } from "../../src/engine/stage.js";
+import { ArenaStage, StudioStage } from "../../src/engine/stage.js";
 import { GAUNTLET_FLOORS } from "../../src/game/gauntlet.js";
 
 describe("ChromaForge Core Determinism & Recipe Compiler", () => {
@@ -156,5 +158,41 @@ describe("Tactical Combat Loop & Elemental Combos", () => {
     }
     const avgMs = (performance.now() - t0) / N;
     expect(avgMs).toBeLessThan(12); // Generous CI threshold while logging real speed
+  });
+});
+
+describe("PWA Assets & Reduced-Motion Accessibility", () => {
+  it("provides valid manifest.webmanifest and procedural PNG icons for iOS & Android", () => {
+    const manifestPath = join(process.cwd(), "public", "manifest.webmanifest");
+    expect(existsSync(manifestPath)).toBe(true);
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+    expect(manifest.display).toBe("standalone");
+    expect(manifest.icons.length).toBeGreaterThanOrEqual(3);
+
+    const expectedIcons = [
+      ["apple-touch-icon-180.png", 180],
+      ["icon-192.png", 192],
+      ["icon-512.png", 512],
+      ["icon-maskable-512.png", 512],
+    ];
+    for (const [file, size] of expectedIcons) {
+      const buf = readFileSync(join(process.cwd(), "public", "icons", file));
+      expect(Array.from(buf.subarray(0, 8))).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
+      expect(buf.readUInt32BE(16)).toBe(size);
+      expect(buf.readUInt32BE(20)).toBe(size);
+    }
+  });
+
+  it("suppresses camera shake when reducedMotion is enabled", () => {
+    const arena = new ArenaStage();
+    arena.triggerHitStop(0.1, 0.4, 5);
+    expect(arena.shakeOffset).not.toEqual([0, 0]);
+    arena.reducedMotion = true;
+    expect(arena.shakeOffset).toEqual([0, 0]);
+
+    const studio = new StudioStage();
+    studio.reducedMotion = true;
+    studio.loadModule(compileRecipe(STARTER_RECIPES[0]));
+    expect(studio.reducedMotion).toBe(true);
   });
 });

@@ -74,4 +74,71 @@ test.describe("ChromaForge End-to-End Verification", () => {
 
     expect(pageErrors).toEqual([]);
   });
+
+  test("Mobile iPhone viewport, PWA manifest, touch targets & accessibility", async ({ browser }) => {
+    const context = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    });
+    const page = await context.newPage();
+    const pageErrors = [];
+    page.on("pageerror", (err) => pageErrors.push(err.message));
+
+    await page.goto("/");
+    await expect(page.getByTestId("studio-canvas")).toBeVisible();
+
+    // 1. Check PWA manifest, service worker & iOS icon endpoints
+    const manifestRes = await page.request.get("/manifest.webmanifest");
+    expect(manifestRes.status()).toBe(200);
+    const manifest = await manifestRes.json();
+    expect(manifest.display).toBe("standalone");
+
+    const appleIconRes = await page.request.get("/icons/apple-touch-icon-180.png");
+    expect(appleIconRes.status()).toBe(200);
+
+    const swRes = await page.request.get("/sw.js");
+    expect(swRes.status()).toBe(200);
+
+    // 2. Verify zero horizontal overflow on 390px viewport
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+    expect(overflow).toBe(false);
+
+    // 3. Verify Studio Canvas is stacked ABOVE the Recipe panel on mobile
+    const canvasBox = await page.getByTestId("studio-canvas").boundingBox();
+    const panelBox = await page.locator(".panel-left").boundingBox();
+    expect(canvasBox.y).toBeLessThan(panelBox.y);
+
+    // 4. Verify Reduced Motion accessibility toggle
+    const motionBtn = page.getByTestId("btn-motion-toggle");
+    await expect(motionBtn).toHaveAttribute("aria-pressed", "false");
+    await motionBtn.tap();
+    await expect(motionBtn).toHaveAttribute("aria-pressed", "true");
+    const reduced = await page.evaluate(() => window.__CHROMAFORGE__.isReducedMotion());
+    expect(reduced).toBe(true);
+
+    // 5. Tap mobile bottom navigation -> Gauntlet Arena (>= 44px touch target)
+    const mobArenaBtn = page.getByTestId("mob-tab-arena");
+    const mobBtnBox = await mobArenaBtn.boundingBox();
+    expect(mobBtnBox.height).toBeGreaterThanOrEqual(44);
+    await mobArenaBtn.tap();
+
+    await expect(page.getByTestId("arena-canvas")).toBeVisible();
+    await expect(mobArenaBtn).toHaveAttribute("aria-selected", "true");
+
+    // 6. Verify move cards meet >= 44px touch height and update ARIA progressbar on cast
+    const move0 = page.getByTestId("cast-move-0");
+    const moveBox = await move0.boundingBox();
+    expect(moveBox.height).toBeGreaterThanOrEqual(44);
+
+    const enemyTrack = page.locator("#enemy-hp-track");
+    const startVal = Number(await enemyTrack.getAttribute("aria-valuenow"));
+    await move0.tap();
+    await page.waitForTimeout(1400);
+    const endVal = Number(await enemyTrack.getAttribute("aria-valuenow"));
+    expect(endVal).toBeLessThan(startVal);
+
+    expect(pageErrors).toEqual([]);
+    await context.close();
+  });
 });

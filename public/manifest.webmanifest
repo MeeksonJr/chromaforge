@@ -1,0 +1,55 @@
+{
+  "name": "ChromaForge — PixelFX Spellcraft Arena & Studio",
+  "short_name": "ChromaForge",
+  "description": "Zero-asset spellcraft tactical roguelike & 3D IK pixel-art move studio powered by pixelfx.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b0a12",
+  "theme_color": "#0b0a12",
+  "categories": ["games", "developer", "utilities"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Alchemical Move Forge",
+      "short_name": "Forge",
+      "description": "Craft 3-stage pixel-art moves and export Aseprite sprite sheets",
+      "url": "/?mode=studio",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "Shimmering Gauntlet",
+      "short_name": "Gauntlet",
+      "description": "Fight tactical frame-data duels with your forged grimoire",
+      "url": "/?mode=arena",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    },
+    {
+      "name": "244 Effect Codex",
+      "short_name": "Codex",
+      "description": "Browse and preview all 244 pixelfx effects",
+      "url": "/?mode=codex",
+      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}

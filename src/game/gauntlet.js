@@ -1,0 +1,282 @@
+// The Shimmering Gauntlet: rot.js-powered roguelike run progression, encounters, weather shrines & rune drops.
+
+import * as ROT from "rot-js";
+import { ROLES, PAL_NAMES } from "../engine/catalog.js";
+import { normalizeRecipe } from "../engine/recipe.js";
+
+export const GAUNTLET_FLOORS = [
+  {
+    floor: 1,
+    nodeType: "combat",
+    title: "Ashen Courtyard",
+    backdrop: "ground",
+    weather: "weather/fireflies",
+    enemy: {
+      name: "Ember Sentinel",
+      maxHp: 170,
+      tint: "#d95b2b",
+      weapon: "sword",
+      twoHanded: false,
+      critters: [{ id: "critters/wisp", x: 276, y: 146, flip: true }],
+      moves: [
+        normalizeRecipe({
+          id: "enemy/ember-slash",
+          name: "Ember Cleave",
+          stance: "overhead_cleave",
+          weapon: "sword",
+          twoHanded: false,
+          palette: "ember",
+          dashDist: 32,
+          windup: { fxId: "fire/fire-ring", duration: 0.55 },
+          delivery: { fxId: "melee/sword-slash", duration: 0.4, trajectory: "melee_local", offsetY: 0 },
+          impact: { fxId: "impacts/hit-spark", duration: 0.65 },
+          hit: { stop: 0.12, shake: 0.22, amp: 2, push: 2.2, straw: 16, skin: "char" },
+        }),
+        normalizeRecipe({
+          id: "enemy/cinder-bolt",
+          name: "Cinder Bolt",
+          stance: "spell_hurl",
+          weapon: "none",
+          palette: "fire",
+          windup: { fxId: "arcane/spell-charge", duration: 0.48 },
+          delivery: { fxId: "fire/fireball", duration: 0.46, trajectory: "projectile", offsetY: -22 },
+          impact: { fxId: "explosions/small-explosion", duration: 0.8 },
+          hit: { stop: 0.12, shake: 0.25, amp: 3, push: 2.6, straw: 18, skin: "char" },
+        }),
+      ],
+    },
+  },
+  {
+    floor: 2,
+    nodeType: "combat",
+    title: "Rime Bastion",
+    backdrop: "sky",
+    weather: "weather/blizzard",
+    enemy: {
+      name: "Glacial Weaver",
+      maxHp: 210,
+      tint: "#58b4ec",
+      weapon: "scythe",
+      twoHanded: true,
+      critters: [{ id: "critters/ghost", x: 288, y: 148, flip: true }],
+      moves: [
+        normalizeRecipe({
+          id: "enemy/frost-lance",
+          name: "Rime Lance",
+          stance: "sky_call",
+          weapon: "spear",
+          palette: "ice",
+          windup: { fxId: "ice/ice-crystal", duration: 0.46 },
+          delivery: { fxId: "ice/ice-lance", duration: 0.4, trajectory: "projectile", offsetY: -22 },
+          impact: { fxId: "ice/frost-nova", duration: 0.85 },
+          hit: { stop: 0.14, shake: 0.22, amp: 2, push: 2.0, straw: 16, skin: "ice" },
+        }),
+        normalizeRecipe({
+          id: "enemy/ice-reap",
+          name: "Frostbite Reap",
+          stance: "scythe_reap",
+          weapon: "scythe",
+          twoHanded: true,
+          palette: "ice",
+          dashDist: 38,
+          windup: { fxId: "arcane/rune-circle", duration: 0.56 },
+          delivery: { fxId: "melee/scythe-reap", duration: 0.42, trajectory: "melee_local", offsetY: 0 },
+          impact: { fxId: "ice/ice-shatter", duration: 0.8 },
+          hit: { stop: 0.15, shake: 0.26, amp: 3, push: -2.2, straw: 20, skin: "ice" },
+        }),
+      ],
+    },
+  },
+  {
+    floor: 3,
+    nodeType: "elite",
+    title: "Tempest Spire",
+    backdrop: "dark",
+    weather: "weather/storm",
+    enemy: {
+      name: "Volt Assassin",
+      maxHp: 245,
+      tint: "#ffd23c",
+      weapon: "dagger",
+      twoHanded: false,
+      critters: [
+        { id: "critters/flying-skull", x: 274, y: 138, flip: true },
+        { id: "critters/eyeball", x: 302, y: 160, flip: true },
+      ],
+      moves: [
+        normalizeRecipe({
+          id: "enemy/volt-flurry",
+          name: "Arc Flurry",
+          stance: "rapid_flurry",
+          weapon: "dagger",
+          palette: "volt",
+          dashDist: 36,
+          windup: { fxId: "lightning/charge-up", duration: 0.34 },
+          delivery: { fxId: "melee/dagger-flurry", duration: 0.36, trajectory: "melee_local", offsetY: 0 },
+          impact: { fxId: "lightning/zap-hit", duration: 0.7 },
+          hit: { stop: 0.1, shake: 0.2, amp: 3, push: 1.8, straw: 16, skin: "shock" },
+        }),
+        normalizeRecipe({
+          id: "enemy/sky-thunder",
+          name: "Thunderclap Call",
+          stance: "sky_call",
+          weapon: "none",
+          palette: "electric",
+          windup: { fxId: "lightning/charge-up", duration: 0.62 },
+          delivery: { fxId: "lightning/chain-lightning", duration: 0.44, trajectory: "beam", offsetY: -22 },
+          impact: { fxId: "lightning/lightning-strike", duration: 0.9 },
+          hit: { stop: 0.16, shake: 0.3, amp: 4, push: 2.8, straw: 24, skin: "shock" },
+        }),
+      ],
+    },
+  },
+  {
+    floor: 4,
+    nodeType: "elite",
+    title: "Blighted Conservatory",
+    backdrop: "ground",
+    weather: "weather/cherry-blossoms",
+    enemy: {
+      name: "Venom Warden",
+      maxHp: 275,
+      tint: "#6cb82a",
+      weapon: "hammer",
+      twoHanded: true,
+      critters: [{ id: "critters/slime", x: 286, y: 198, flip: true }],
+      moves: [
+        normalizeRecipe({
+          id: "enemy/acid-slam",
+          name: "Mire Quake",
+          stance: "ground_slam",
+          weapon: "hammer",
+          twoHanded: true,
+          palette: "poison",
+          dashDist: 32,
+          windup: { fxId: "nature/healing-bloom", duration: 0.6 },
+          delivery: { fxId: "melee/hammer-smash", duration: 0.45, trajectory: "melee_local", offsetY: 0 },
+          impact: { fxId: "nature/acid-splash", duration: 0.9 },
+          hit: { stop: 0.18, shake: 0.32, amp: 4, push: 3.4, straw: 26, skin: "poison" },
+        }),
+      ],
+    },
+  },
+  {
+    floor: 5,
+    nodeType: "boss",
+    title: "Crown of the Void",
+    backdrop: "sky",
+    weather: "weather/aurora",
+    enemy: {
+      name: "The Hollow Archon",
+      maxHp: 350,
+      tint: "#9a48ec",
+      weapon: "greatsword",
+      twoHanded: true,
+      critters: [
+        { id: "critters/flying-skull", x: 268, y: 132, flip: true },
+        { id: "critters/wisp", x: 306, y: 148, flip: true },
+      ],
+      moves: [
+        normalizeRecipe({
+          id: "enemy/void-beam",
+          name: "Abyssal Ray",
+          stance: "spell_hurl",
+          weapon: "none",
+          palette: "shadow",
+          windup: { fxId: "shadow/hex-sigil", duration: 0.52 },
+          delivery: { fxId: "arcane/arcane-beam", duration: 0.5, trajectory: "beam", offsetY: -22 },
+          impact: { fxId: "shadow/dark-explosion", duration: 1.0 },
+          hit: { stop: 0.16, shake: 0.32, amp: 4, push: 3.2, straw: 28, skin: "shadow" },
+        }),
+        normalizeRecipe({
+          id: "enemy/eclipse-cleave",
+          name: "Eclipse Judgment",
+          stance: "overhead_cleave",
+          weapon: "greatsword",
+          twoHanded: true,
+          palette: "arcane",
+          dashDist: 44,
+          windup: { fxId: "arcane/magic-circle-cast", duration: 0.66 },
+          delivery: { fxId: "melee/heavy-cleave", duration: 0.45, trajectory: "melee_local", offsetY: 0 },
+          impact: { fxId: "shadow/black-hole", duration: 1.1 },
+          hit: { stop: 0.2, shake: 0.36, amp: 5, push: 3.8, straw: 32, skin: "shadow" },
+        }),
+      ],
+    },
+  },
+];
+
+export class GauntletRun {
+  constructor(seed = 101) {
+    this.seed = seed;
+    ROT.RNG.setSeed(seed);
+    this.floorIndex = 0;
+    this.unlockedRunes = new Set([
+      "arcane/spell-charge",
+      "fire/fireball",
+      "explosions/small-explosion",
+      "ice/ice-crystal",
+      "melee/scythe-reap",
+      "ice/frost-nova",
+      "lightning/charge-up",
+      "melee/heavy-cleave",
+      "lightning/lightning-strike",
+      "shadow/hex-sigil",
+      "melee/dagger-flurry",
+      "nature/acid-splash",
+      "arcane/magic-circle-cast",
+      "projectiles/arrow",
+      "arcane/mana-burst",
+      "fire/fire-ring",
+      "melee/hammer-smash",
+      "explosions/big-explosion",
+    ]);
+    this.unlockedPalettes = new Set(["fire", "ice", "cyber", "poison", "arcane", "lava"]);
+    this.completed = false;
+  }
+
+  get currentFloor() {
+    return GAUNTLET_FLOORS[Math.min(this.floorIndex, GAUNTLET_FLOORS.length - 1)];
+  }
+
+  get totalFloors() {
+    return GAUNTLET_FLOORS.length;
+  }
+
+  /**
+   * Generates 3 weighted rune/palette reward choices using ROT.RNG.getWeightedValue / uniform.
+   */
+  rollRewards() {
+    const lockedCharges = ROLES.charge.filter((id) => !this.unlockedRunes.has(id));
+    const lockedDeliveries = ROLES.delivery.filter((id) => !this.unlockedRunes.has(id));
+    const lockedImpacts = ROLES.impact.filter((id) => !this.unlockedRunes.has(id));
+    const lockedPals = PAL_NAMES.filter((p) => !this.unlockedPalettes.has(p));
+
+    const pickOne = (arr, fallback) => {
+      if (!arr.length) return fallback[Math.floor(ROT.RNG.getUniform() * fallback.length)];
+      return arr[Math.floor(ROT.RNG.getUniform() * arr.length)];
+    };
+
+    return [
+      { kind: "rune", role: "charge", id: pickOne(lockedCharges, ROLES.charge), label: "Charge Rune" },
+      { kind: "rune", role: "delivery", id: pickOne(lockedDeliveries, ROLES.delivery), label: "Delivery Rune" },
+      { kind: "rune", role: "impact", id: pickOne(lockedImpacts, ROLES.impact), label: "Impact Rune" },
+      { kind: "palette", id: pickOne(lockedPals, PAL_NAMES), label: "Alchemical Palette" },
+    ];
+  }
+
+  claimReward(reward) {
+    if (!reward) return;
+    if (reward.kind === "rune") this.unlockedRunes.add(reward.id);
+    if (reward.kind === "palette") this.unlockedPalettes.add(reward.id);
+  }
+
+  advanceFloor() {
+    if (this.floorIndex < GAUNTLET_FLOORS.length - 1) {
+      this.floorIndex++;
+      return true;
+    }
+    this.completed = true;
+    return false;
+  }
+}

@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ChromaForge — Zero-Asset Spellcraft Arena &amp; PixelFX Move Studio</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">◆</span>
+      <div>
+        <h1>CHROMAFORGE</h1>
+        <p class="subtitle">Zero-Asset Spellcraft &amp; PixelFX 3D IK Move Studio</p>
+      </div>
+    </div>
+
+    <nav class="mode-tabs" role="tablist">
+      <button class="tab-btn active" data-mode="studio" data-testid="tab-studio">Alchemical Move Forge</button>
+      <button class="tab-btn" data-mode="arena" data-testid="tab-arena">Shimmering Gauntlet</button>
+      <button class="tab-btn" data-mode="codex" data-testid="tab-codex">244 Effect Codex</button>
+    </nav>
+
+    <div class="topbar-controls">
+      <button id="btn-share-build" class="btn btn-ghost" data-testid="btn-share-build" title="Copy shareable #grimoire URL">Share Grimoire</button>
+      <button id="btn-ghost-duel" class="btn btn-accent" data-testid="btn-ghost-duel" title="Fight a Ghost Duel using a shared build">Ghost Duel</button>
+      <button id="btn-audio-toggle" class="btn btn-ghost" data-testid="btn-audio-toggle">SFX: ON</button>
+      <span id="telemetry-badge" class="telemetry" data-testid="telemetry-badge">0.0 ms/f</span>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- ==================== MODE 1: STUDIO ==================== -->
+    <section id="view-studio" class="view active">
+      <aside class="panel panel-left">
+        <div class="panel-header">
+          <h2>Move Recipe &amp; 3D IK</h2>
+          <select id="preset-select" data-testid="preset-select" title="Load a starter recipe"></select>
+        </div>
+
+        <div class="field-group">
+          <label>Move Name</label>
+          <input id="inp-move-name" data-testid="inp-move-name" type="text" maxlength="32" />
+        </div>
+
+        <div class="field-row">
+          <div class="field-group">
+            <label>3D IK Stance</label>
+            <select id="sel-stance" data-testid="sel-stance"></select>
+          </div>
+          <div class="field-group">
+            <label>Weapon</label>
+            <select id="sel-weapon" data-testid="sel-weapon"></select>
+          </div>
+        </div>
+
+        <div class="stage-card">
+          <div class="stage-card-title">
+            <span class="badge badge-windup">1. Wind-Up</span>
+            <label class="inline-check"><input type="checkbox" id="chk-windup" checked /> On</label>
+          </div>
+          <select id="sel-windup-fx" data-testid="sel-windup-fx"></select>
+          <div class="slider-row">
+            <span>Duration <b id="val-windup-dur">0.42s</b></span>
+            <input id="rng-windup-dur" type="range" min="0.16" max="0.85" step="0.02" />
+          </div>
+        </div>
+
+        <div class="stage-card">
+          <div class="stage-card-title">
+            <span class="badge badge-delivery">2. Delivery</span>
+            <label class="inline-check"><input type="checkbox" id="chk-delivery" checked /> On</label>
+          </div>
+          <select id="sel-delivery-fx" data-testid="sel-delivery-fx"></select>
+          <div class="field-row">
+            <div class="field-group">
+              <label>Trajectory</label>
+              <select id="sel-trajectory" data-testid="sel-trajectory">
+                <option value="projectile">Projectile</option>
+                <option value="lob_arc">Lob Arc</option>
+                <option value="beam">Beam / Breath</option>
+                <option value="melee_local">Melee Sweep</option>
+                <option value="instant_target">Target Strike</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label>Dash (px)</label>
+              <input id="rng-dash" type="range" min="0" max="56" step="2" />
+            </div>
+          </div>
+          <div class="slider-row">
+            <span>Duration <b id="val-delivery-dur">0.45s</b></span>
+            <input id="rng-delivery-dur" type="range" min="0.20" max="1.00" step="0.02" />
+          </div>
+        </div>
+
+        <div class="stage-card">
+          <div class="stage-card-title">
+            <span class="badge badge-impact">3. Impact &amp; Hit-Stop</span>
+            <label class="inline-check"><input type="checkbox" id="chk-impact" checked /> On</label>
+          </div>
+          <select id="sel-impact-fx" data-testid="sel-impact-fx"></select>
+          <div class="slider-row">
+            <span>Hit-Stop Freeze <b id="val-hit-stop">0.14s</b></span>
+            <input id="rng-hit-stop" type="range" min="0" max="0.26" step="0.01" />
+          </div>
+          <div class="slider-row">
+            <span>Shake Amp <b id="val-hit-amp">3px</b></span>
+            <input id="rng-hit-amp" type="range" min="0" max="6" step="1" />
+          </div>
+          <div class="slider-row">
+            <span>Push / Pull <b id="val-hit-push">2.8</b></span>
+            <input id="rng-hit-push" type="range" min="-4" max="5" step="0.2" />
+          </div>
+          <div class="field-group">
+            <label>Target Status Skin</label>
+            <select id="sel-hit-skin">
+              <option value="char">Char (Fire)</option>
+              <option value="ice">Ice (Freeze)</option>
+              <option value="shock">Shock (Volt)</option>
+              <option value="poison">Poison (Venom)</option>
+              <option value="holy">Holy (Radiant)</option>
+              <option value="shadow">Shadow (Void)</option>
+              <option value="red">Crimson (Bleed)</option>
+            </select>
+          </div>
+        </div>
+      </aside>
+
+      <section class="stage-column">
+        <div class="canvas-frame">
+          <canvas id="studio-canvas" data-testid="studio-canvas" width="356" height="244"></canvas>
+          <div class="canvas-overlay-top">
+            <span id="studio-time-readout">t = 0.00s</span>
+            <span id="studio-frozen-pill" class="pill hidden">HIT-STOP</span>
+          </div>
+        </div>
+
+        <div class="transport-bar">
+          <button id="btn-play-pause" class="btn btn-primary" data-testid="btn-play-pause">Pause</button>
+          <button id="btn-replay" class="btn btn-ghost" data-testid="btn-replay">Replay + SFX</button>
+          <button id="btn-step-back" class="btn btn-ghost" title="Step back 1/12s">-1f (12fps)</button>
+          <button id="btn-step-fwd" class="btn btn-ghost" title="Step forward 1/12s">+1f (12fps)</button>
+          <label class="inline-check"><input type="checkbox" id="chk-loop" checked /> Loop</label>
+          <label class="inline-check"><input type="checkbox" id="chk-slowmo" /> 0.25x</label>
+          <label class="inline-check"><input type="checkbox" id="chk-skeleton" /> IK Bones</label>
+          <label class="inline-check"><input type="checkbox" id="chk-onion" /> Onion Skin</label>
+        </div>
+
+        <div class="timeline-scrubber-wrap">
+          <div class="timeline-legend">
+            <span class="leg-windup">Wind-Up (t &lt; 0)</span>
+            <span class="leg-active">Release &amp; Delivery</span>
+            <span class="leg-hit">Hit-Stop &amp; Impact</span>
+            <span class="leg-rec">Recovery</span>
+          </div>
+          <input id="rng-timeline" data-testid="rng-timeline" type="range" min="-0.5" max="2.5" step="0.01" value="0" />
+          <div class="field-row compact">
+            <label>Backdrop
+              <select id="sel-studio-bg">
+                <option value="ground">Stone Ground</option>
+                <option value="sky">Night Sky</option>
+                <option value="dark">Dark Void</option>
+                <option value="light">Light Paper</option>
+              </select>
+            </label>
+            <label>Weather
+              <select id="sel-studio-weather">
+                <option value="none">None</option>
+              </select>
+            </label>
+            <label>Seed
+              <input id="inp-seed" type="number" min="1" max="9999" value="7" style="width:68px" />
+            </label>
+          </div>
+        </div>
+      </section>
+
+      <aside class="panel panel-right">
+        <div class="panel-header">
+          <h2>Palette Alchemy &amp; Export</h2>
+        </div>
+
+        <div class="stage-card">
+          <div class="stage-card-title">
+            <span>Palette Ramp (7-Step)</span>
+            <button id="btn-random-oklch" class="btn btn-mini" data-testid="btn-random-oklch">Random OKLCH</button>
+          </div>
+          <select id="sel-palette" data-testid="sel-palette"></select>
+          <div id="palette-swatches" class="swatches" data-testid="palette-swatches"></div>
+          <div class="slider-row">
+            <span>OKLCH Hue <b id="val-oklch-hue">28°</b></span>
+            <input id="rng-oklch-hue" type="range" min="0" max="360" step="2" value="28" />
+          </div>
+          <div class="slider-row">
+            <span>Hue Shift <b id="val-oklch-shift">24°</b></span>
+            <input id="rng-oklch-shift" type="range" min="-60" max="60" step="2" value="24" />
+          </div>
+          <button id="btn-apply-oklch" class="btn btn-ghost full-w">Apply Custom OKLCH Ramp</button>
+        </div>
+
+        <div class="stage-card">
+          <div class="stage-card-title"><span>Frame-Data &amp; Combat Stats</span></div>
+          <div id="balance-grid" class="stats-grid" data-testid="balance-grid"></div>
+        </div>
+
+        <div class="stage-card">
+          <div class="stage-card-title"><span>Grimoire Loadout (Arena Slots)</span></div>
+          <div class="slot-row">
+            <button class="btn btn-slot active" data-slot="0" data-testid="btn-save-slot-0">Save Slot 1</button>
+            <button class="btn btn-slot" data-slot="1" data-testid="btn-save-slot-1">Save Slot 2</button>
+            <button class="btn btn-slot" data-slot="2" data-testid="btn-save-slot-2">Save Slot 3</button>
+            <button class="btn btn-slot" data-slot="3" data-testid="btn-save-slot-3">Save Slot 4</button>
+          </div>
+          <div id="grimoire-mini-list" class="grimoire-list"></div>
+        </div>
+
+        <div class="stage-card">
+          <div class="stage-card-title"><span>QA Audit &amp; Game Dev Export</span></div>
+          <div class="export-actions">
+            <button id="btn-run-audit" class="btn btn-ghost full-w" data-testid="btn-run-audit">Run PixelFX QA Audit</button>
+            <button id="btn-export-zip" class="btn btn-primary full-w" data-testid="btn-export-zip">Export Aseprite &amp; Code Bundle (.zip)</button>
+            <button id="btn-export-contact" class="btn btn-ghost full-w" data-testid="btn-export-contact">Download Contact Sheet (.png)</button>
+          </div>
+          <pre id="audit-output" class="audit-box" data-testid="audit-output">Click "Run PixelFX QA Audit" to verify IK reach, bounds &amp; determinism.</pre>
+        </div>
+      </aside>
+    </section>
+
+    <!-- ==================== MODE 2: ARENA ==================== -->
+    <section id="view-arena" class="view">
+      <div class="arena-shell">
+        <div class="gauntlet-header">
+          <div id="gauntlet-nodes" class="gauntlet-nodes" data-testid="gauntlet-nodes"></div>
+          <div class="arena-meta-actions">
+            <span id="arena-floor-title" class="floor-title" data-testid="arena-floor-title">Floor 1</span>
+            <button id="btn-restart-run" class="btn btn-ghost" data-testid="btn-restart-run">New Gauntlet Run</button>
+          </div>
+        </div>
+
+        <div class="hud-bars">
+          <div class="fighter-hud">
+            <div class="hud-row">
+              <strong id="hero-hud-name">ChromaMancer</strong>
+              <span id="hero-state-badge" class="state-pill">IDLE</span>
+            </div>
+            <div class="bar-track"><div id="hero-hp-bar" class="bar-fill hp" style="width:100%"></div><span id="hero-hp-text">240 / 240</span></div>
+            <div class="bar-track small"><div id="hero-mp-bar" class="bar-fill mp" style="width:100%"></div><span id="hero-mp-text">100 / 100 MP</span></div>
+          </div>
+
+          <div class="vs-timeline">
+            <div class="vs-label">ACTION TIMELINE</div>
+            <div id="arena-timeline-status" class="timeline-status">Ready — Watch for Enemy Wind-Up to Interrupt!</div>
+            <div class="combo-hint">Combos: Wet+Volt · Frozen+Heavy · Burn+Poison</div>
+          </div>
+
+          <div class="fighter-hud right">
+            <div class="hud-row">
+              <span id="enemy-state-badge" class="state-pill">IDLE</span>
+              <strong id="enemy-hud-name" data-testid="enemy-hud-name">Ember Sentinel</strong>
+            </div>
+            <div class="bar-track"><div id="enemy-hp-bar" class="bar-fill enemy" style="width:100%"></div><span id="enemy-hp-text" data-testid="enemy-hp-text">170 / 170</span></div>
+            <div id="enemy-status-tag" class="status-tag">Status: Normal</div>
+          </div>
+        </div>
+
+        <div class="arena-stage-row">
+          <div class="canvas-frame arena-canvas-wrap">
+            <canvas id="arena-canvas" data-testid="arena-canvas" width="356" height="244"></canvas>
+          </div>
+          <div class="arena-side-log">
+            <h3>Combat Log</h3>
+            <div id="combat-log" class="combat-log" data-testid="combat-log"></div>
+          </div>
+        </div>
+
+        <div class="arena-controls">
+          <div id="arena-move-cards" class="move-cards" data-testid="arena-move-cards"></div>
+          <button id="btn-hero-guard" class="btn btn-guard" data-testid="btn-hero-guard">
+            <strong>Aegis Guard [Space]</strong>
+            <small>-65% DMG · +28 Mana</small>
+          </button>
+        </div>
+
+        <div id="reward-modal" class="reward-modal hidden" data-testid="reward-modal">
+          <div class="reward-card">
+            <h2 id="reward-title">Floor Cleared! Choose a Rune or Palette</h2>
+            <p id="reward-desc">Unlocked runes &amp; palettes become available immediately in the Alchemical Move Forge.</p>
+            <div id="reward-choices" class="reward-choices"></div>
+            <button id="btn-next-floor" class="btn btn-primary hidden" data-testid="btn-next-floor">Advance to Next Floor →</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== MODE 3: 244 EFFECT CODEX ==================== -->
+    <section id="view-codex" class="view">
+      <div class="codex-shell">
+        <div class="codex-toolbar">
+          <input id="codex-search" data-testid="codex-search" type="search" placeholder="Search 244 pixelfx effects (e.g. frost, slash, portal, skull)..." />
+          <select id="codex-category" data-testid="codex-category">
+            <option value="all">All 21 Categories</option>
+          </select>
+          <select id="codex-palette">
+            <option value="default">Default Palette</option>
+          </select>
+          <label class="inline-check"><input type="checkbox" id="codex-acted" checked /> Act with 3D IK Rig (when supported)</label>
+          <span id="codex-count" class="telemetry">244 effects</span>
+        </div>
+
+        <div class="codex-body">
+          <div id="codex-grid" class="codex-grid" data-testid="codex-grid"></div>
+          <div class="codex-inspector">
+            <div class="canvas-frame">
+              <canvas id="codex-canvas" data-testid="codex-canvas" width="240" height="200"></canvas>
+            </div>
+            <h3 id="codex-detail-name">Select an Effect</h3>
+            <p id="codex-detail-desc" class="muted"></p>
+            <div id="codex-detail-meta" class="stats-grid"></div>
+            <div class="codex-send-row">
+              <button id="btn-send-windup" class="btn btn-ghost">Use as Wind-Up</button>
+              <button id="btn-send-delivery" class="btn btn-ghost">Use as Delivery</button>
+              <button id="btn-send-impact" class="btn btn-primary">Use as Impact</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

@@ -2,6 +2,8 @@
 
 **The Zero-Asset Spellcraft Tactical Roguelike & Procedural 3D IK Move Studio** — powered by [`patch-gg/pixelfx`](https://github.com/patch-gg/pixelfx).
 
+**Live Demo:** [chromaforge-rho.vercel.app](https://chromaforge-rho.vercel.app)
+
 100% of visuals, 3D skeletal pixel-art animations, combat effects, and sound effects are generated procedurally in JavaScript with zero external image or audio files.
 
 ---

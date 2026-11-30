@@ -6,3 +6,6 @@ playwright-report/
 vendor/pixelfx/records/
 .DS_Store
 *.log
+
+.vercel
+.env*

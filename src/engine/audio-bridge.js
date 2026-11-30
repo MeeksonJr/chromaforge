@@ -132,6 +132,24 @@ const ELEMENT_SONICS = {
   physical: { baseFreq: 160, shape: 2, mod: 8,  noise: 0.55, crush: 0.25, pitchJump: -70 },
 };
 
+// Layered Fighting Foley, D&D Dice, Deckbuilder & UI ZzFX Presets (zero external audio files)
+export const FOLEY_PRESETS = {
+  sword_slash:       [0.65, 0, 320, 0.01, 0.02, 0.12, 2, 1.4, -18, 0, 0, 0, 0, 0.7, 0, 0.15, 0, 0.8, 0.02, 0],
+  heavy_impact:      [0.90, 0, 95,  0.005, 0.04, 0.22, 3, 1.9, -6, -0.5, 0, 0, 0, 0.9, 10, 0.4, 0.04, 0.6, 0.06, 0],
+  bow_twang:         [0.55, 0, 460, 0.005, 0.02, 0.14, 1, 0.9, 6, 0, 110, 0.04, 0, 0.15, 18, 0, 0, 0.75, 0.03, 0],
+  shield_block:      [0.75, 0, 540, 0.005, 0.02, 0.16, 1, 1.5, -2, 0, -140, 0.03, 0, 0.35, 30, 0.2, 0.04, 0.7, 0.04, 0],
+  interrupt_crit:    [0.85, 0, 620, 0.005, 0.05, 0.22, 0, 1.2, 8, 0, 260, 0.04, 0, 0.2, 45, 0.1, 0.05, 0.9, 0.04, 0],
+  dice_roll:         [0.45, 0, 480, 0.005, 0.02, 0.09, 1, 1.1, 0, 0, 120, 0.02, 0.05, 0.25, 0, 0.2, 0, 0.8, 0.02, 0],
+  nat20_fanfare:     [0.80, 0, 523, 0.01, 0.08, 0.28, 0, 1.0, 2, 0, 261, 0.09, 0, 0.05, 10, 0, 0.05, 0.85, 0.05, 0],
+  nat1_fumble:       [0.75, 0, 190, 0.01, 0.06, 0.28, 2, 1.6, -9, -0.2, -70, 0.08, 0, 0.45, 12, 0.35, 0, 0.65, 0.06, 0],
+  card_draw:         [0.40, 0, 720, 0.005, 0.01, 0.06, 0, 0.8, 12, 0, 0, 0, 0, 0.4, 0, 0, 0, 0.7, 0.01, 0],
+  card_play:         [0.60, 0, 410, 0.01, 0.04, 0.15, 0, 1.1, 5, 0, 190, 0.04, 0, 0.1, 24, 0, 0.03, 0.85, 0.03, 0],
+  booster_open:      [0.75, 0, 380, 0.02, 0.10, 0.32, 0, 1.2, 7, 0.2, 240, 0.08, 0.1, 0.15, 20, 0, 0.06, 0.85, 0.06, 0.2],
+  transition_whoosh: [0.35, 0, 260, 0.02, 0.04, 0.16, 0, 1.0, 9, 0, 0, 0, 0, 0.55, 8, 0, 0.02, 0.6, 0.03, 0],
+  victory_fanfare:   [0.80, 0, 440, 0.01, 0.12, 0.35, 0, 1.1, 3, 0, 220, 0.11, 0, 0.05, 12, 0, 0.08, 0.9, 0.06, 0],
+  defeat_sting:      [0.70, 0, 220, 0.02, 0.10, 0.38, 2, 1.5, -5, -0.1, -90, 0.12, 0, 0.3, 6, 0.2, 0.05, 0.6, 0.08, 0],
+};
+
 /**
  * Derives 3 synchronized ZzFX sound parameter arrays (windup, release, impact) from a MoveRecipe.
  */
@@ -245,6 +263,10 @@ export class AudioBridge {
     return this.ctx;
   }
 
+  getContext() {
+    return this.ctx;
+  }
+
   /**
    * Unlocks WebAudio on iOS Safari / mobile browsers inside a user tap/pointer gesture.
    */
@@ -283,6 +305,11 @@ export class AudioBridge {
   playCue(recipe, cueName) {
     const p = deriveRecipeSoundParams(recipe);
     if (p[cueName]) this.playParams(p[cueName]);
+  }
+
+  playFoley(presetName) {
+    const params = FOLEY_PRESETS[presetName];
+    if (params) this.playParams(params);
   }
 
   playWholeMove(recipe, timing) {

@@ -13,6 +13,7 @@ test.describe("ChromaForge End-to-End Verification", () => {
     await page.evaluate(() => window.__CHROMAFORGE__.skipBoot());
     await expect(page.getByTestId("title-canvas")).toBeVisible();
     await expect(page.getByTestId("title-hero-pill")).toContainText("Kaelen");
+    await expect(page.getByTestId("now-playing-badge")).toContainText("Embers of the Inked Realm");
 
     // 2. Open Settings Modal, pick Slash Wipe transition & CRT Scanlines
     await page.getByTestId("menu-settings").click();
@@ -25,6 +26,7 @@ test.describe("ChromaForge End-to-End Verification", () => {
     // 3. Navigate to Character Creator (with PixelFX transition) & customize Hero
     await page.getByTestId("menu-character").click();
     await expect(page.getByTestId("character-canvas")).toBeVisible({ timeout: 5000 });
+    await expect(page.getByTestId("now-playing-badge")).toContainText("Hall of Archetypes");
     await page.getByTestId("inp-hero-name").fill("Vexia");
     await page.getByTestId("class-card-frost_reaper").click();
     await page.getByTestId("btn-inc-int").click();
@@ -34,6 +36,7 @@ test.describe("ChromaForge End-to-End Verification", () => {
     // 4. Navigate to Alchemical Move Forge, customize, Audit & Export Aseprite ZIP
     await page.getByTestId("tab-studio").click();
     await expect(page.getByTestId("studio-canvas")).toBeVisible({ timeout: 5000 });
+    await expect(page.getByTestId("now-playing-badge")).toContainText("Alchemist's Clockwork");
     await page.waitForTimeout(300);
 
     const hasPixels = await page.evaluate(() => {
@@ -77,10 +80,19 @@ test.describe("ChromaForge End-to-End Verification", () => {
     await page.getByTestId("codex-search").fill("frost");
     await expect(page.getByTestId("codex-grid")).toContainText("Frost");
 
-    // 6. Enter D&D Gauntlet Campaign & cast forged move with live d20 roll
+    // 6. Enter D&D Gauntlet Campaign, prime a Metamagic Card, open Booster Pack & cast move
     await page.getByTestId("tab-arena").click();
     await expect(page.getByTestId("arena-canvas")).toBeVisible({ timeout: 5000 });
+    await expect(page.getByTestId("now-playing-badge")).toContainText("Cinder Skirmish");
     await expect(page.getByTestId("enemy-hud-name")).toHaveText("Ember Sentinel");
+
+    await page.getByTestId("meta-card-0").click();
+    await expect(page.getByTestId("active-metamagic-pill")).toBeVisible();
+
+    await page.getByTestId("btn-open-booster").click();
+    await expect(page.getByTestId("booster-modal")).toBeVisible();
+    await page.getByTestId("booster-pick-0").click();
+    await expect(page.getByTestId("booster-modal")).toBeHidden();
 
     const initialHpText = await page.getByTestId("enemy-hp-text").textContent();
     const initialHp = Number(initialHpText.split("/")[0].trim());
@@ -141,9 +153,14 @@ test.describe("ChromaForge End-to-End Verification", () => {
     const panelBox = await page.locator(".panel-left").boundingBox();
     expect(canvasBox.y).toBeLessThan(panelBox.y);
 
-    // 6. Navigate to Campaign via mobile bottom nav, cast Move 1 & verify ARIA progressbar updates
+    // 6. Navigate to Campaign via mobile bottom nav, verify zero overflow with Deck Bar, prime Metamagic & cast Move 1
     await page.getByTestId("mob-tab-arena").tap();
     await expect(page.getByTestId("arena-canvas")).toBeVisible();
+    const arenaOverflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+    expect(arenaOverflow).toBe(false);
+
+    await page.getByTestId("meta-card-0").tap();
+    await expect(page.getByTestId("active-metamagic-pill")).toBeVisible();
 
     const move0 = page.getByTestId("cast-move-0");
     expect((await move0.boundingBox()).height).toBeGreaterThanOrEqual(44);

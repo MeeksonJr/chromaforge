@@ -13,6 +13,7 @@ import {
   applyHeroStatsToBalance,
   rollD20,
 } from "./rpg-system.js";
+import { MetamagicDeck, applyMetamagicToRecipe } from "./deck-system.js";
 
 const HEAVY_STANCES = new Set(["ground_slam", "overhead_cleave", "scythe_reap"]);
 const HEAVY_WEAPONS = new Set(["hammer", "greatsword", "scythe"]);
@@ -58,6 +59,7 @@ export class CombatEncounter {
     heroMoves,
     floorData,
     heroProfile = null,
+    metamagicDeck = null,
     advantageNext = false,
     initialHeroHp = null,
     audioBridge = null,
@@ -72,6 +74,7 @@ export class CombatEncounter {
 
     this.heroProfile = heroProfile ?? createHeroProfile("spellblade");
     this.derived = computeDerivedStats(this.heroProfile);
+    this.metamagicDeck = metamagicDeck ?? new MetamagicDeck();
     this.advantageNext = !!advantageNext;
     this.lastRoll = null;
 
@@ -158,21 +161,53 @@ export class CombatEncounter {
     return true;
   }
 
+  playMetamagicCard(handIndex) {
+    if (!this.canHeroAct()) return { ok: false, reason: "busy" };
+    if (this.metamagicDeck.activeCard) return { ok: false, reason: "already_primed" };
+    const peek = this.metamagicDeck.hand[handIndex];
+    if (!peek) return { ok: false, reason: "missing" };
+    if (this.hero.mana < peek.cost) {
+      this.stage.addPopup("LOW MANA", this.hero.currentX(), FLOOR_Y - 46, "#ff5a50");
+      return { ok: false, reason: "mana" };
+    }
+
+    const card = this.metamagicDeck.playCard(handIndex);
+    this.hero.mana = Math.min(this.hero.maxMana, this.hero.mana - card.cost);
+    if (card.id === "fatespin_focus") {
+      this.hero.mana = Math.min(this.hero.maxMana, this.hero.mana + 12);
+      this.advantageNext = true;
+    }
+
+    this.audio?.playFoley("card_play");
+    const aura = getEffect("arcane/mana-burst");
+    if (aura) this.stage.spawnEffect(aura, { x: this.hero.currentX(), y: FLOOR_Y, seed: 17 });
+    this.stage.addPopup(card.name.toUpperCase(), this.hero.currentX(), FLOOR_Y - 52, "#f53cd1");
+    this.log(`Primed Metamagic [${card.name}]: ${card.desc}`);
+    return { ok: true, card };
+  }
+
   castHeroMove(slotIndex) {
-    const recipe = this.heroMoves[slotIndex];
-    if (!recipe || !this.canHeroAct()) return { ok: false, reason: "busy" };
+    const baseRecipe = this.heroMoves[slotIndex];
+    if (!baseRecipe || !this.canHeroAct()) return { ok: false, reason: "busy" };
+
+    const activeMeta = this.metamagicDeck.consumeActive();
+    const metaResult = activeMeta ? applyMetamagicToRecipe(baseRecipe, activeMeta.id) : null;
+    const recipe = metaResult ? metaResult.recipe : baseRecipe;
+
     const bal = applyHeroStatsToBalance(analyzeMoveBalance(recipe), this.heroProfile, recipe);
     if (this.hero.mana < bal.manaCost) {
       this.stage.addPopup("LOW MANA", this.hero.currentX(), FLOOR_Y - 46, "#ff5a50");
       return { ok: false, reason: "mana" };
     }
     this.hero.mana -= bal.manaCost;
-    this.heroAction = this._beginAction(this.hero, this.enemy, recipe, bal);
-    this.log(`You channel ${recipe.name} (${bal.startupFrames}f startup, ${bal.manaCost} MP).`);
+    this.heroAction = this._beginAction(this.hero, this.enemy, recipe, bal, metaResult);
+    this.log(
+      `You channel ${recipe.name}${activeMeta ? ` + ${activeMeta.name}` : ""} (${bal.startupFrames}f startup, ${bal.manaCost} MP).`
+    );
     return { ok: true, action: this.heroAction };
   }
 
-  _beginAction(attacker, defender, recipe, bal) {
+  _beginAction(attacker, defender, recipe, bal, metamagic = null) {
     const distance = Math.abs(defender.baseX - attacker.baseX);
     const compiled = compileRecipe(recipe, { targetX: distance });
     const startT = compiled.act.poses[0][0]; // negative windup time
@@ -185,6 +220,7 @@ export class CombatEncounter {
       recipe,
       bal,
       compiled,
+      metamagic,
       t: startT,
       fxStarted: false,
       releaseAudioDone: false,
@@ -215,7 +251,11 @@ export class CombatEncounter {
 
     if (!action.releaseAudioDone && action.t >= compiled.timing.releaseT) {
       action.releaseAudioDone = true;
-      if (attacker === this.hero) this.audio?.playCue(recipe, "release");
+      if (attacker === this.hero) {
+        this.audio?.playCue(recipe, "release");
+        if (recipe.weapon === "bow") this.audio?.playFoley("bow_twang");
+        else if (recipe.delivery.trajectory === "melee_local") this.audio?.playFoley("sword_slash");
+      }
     }
 
     // Crossed hitT: resolve damage, hit-stop, elemental combo, and wind-up interrupt!
@@ -235,8 +275,17 @@ export class CombatEncounter {
   }
 
   _resolveHit(action) {
-    const { attacker, defender, recipe, bal } = action;
+    const { attacker, defender, recipe, bal, metamagic } = action;
     let dmg = bal.baseDamage;
+    if (metamagic) {
+      dmg = Math.round(dmg * metamagic.bonusDamageMult + metamagic.flatBonusDamage);
+      if (metamagic.bonusFxId) {
+        const metaFx = getEffect(metamagic.bonusFxId);
+        if (metaFx) {
+          this.stage.spawnEffect(metaFx, { x: defender.currentX(), y: FLOOR_Y, flip: attacker.flip, seed: 41 });
+        }
+      }
+    }
     let interrupted = false;
     let popupColor = "#ffe27a";
     let isCrit = false;
@@ -268,12 +317,14 @@ export class CombatEncounter {
         const sunFx = getEffect("holy/sunburst");
         if (sunFx) this.stage.spawnEffect(sunFx, { x: defender.currentX(), y: FLOOR_Y - 12, seed: 23 });
         if (this.derived.chillOnCrit) chilledByPassive = true;
+        this.audio?.playFoley("nat20_fanfare");
         this.log(`CRITICAL d20 (${roll.raw} + ${mod} = ${roll.total})! 1.6x damage!`);
       } else if (roll.isNat1) {
         dmg = Math.max(8, Math.round(dmg * 0.55));
         popupColor = "#ff5a50";
         const smokeFx = getEffect("explosions/smoke-bomb");
         if (smokeFx) this.stage.spawnEffect(smokeFx, { x: attacker.currentX(), y: FLOOR_Y, seed: 31 });
+        this.audio?.playFoley("nat1_fumble");
         this.log(`ARCANE FUMBLE (Nat 1)! Glancing hit (${dmg} DMG).`);
       } else {
         this.log(`d20 Roll: ${roll.raw} ${mod >= 0 ? "+" : ""}${mod} = ${roll.total}`);
@@ -294,6 +345,7 @@ export class CombatEncounter {
       const critFx = getEffect("impacts/crit-hit");
       if (critFx) this.stage.spawnEffect(critFx, { x: defender.currentX(), y: FLOOR_Y - 22, seed: 3 });
       this.stage.addPopup("INTERRUPT!", defender.currentX(), FLOOR_Y - 58, "#ff8fe6");
+      this.audio?.playFoley("interrupt_crit");
       this.log(`COUNTER-INTERRUPT! Cancelled ${defender.name}'s cast for 1.5x damage!`);
     }
 
@@ -316,6 +368,7 @@ export class CombatEncounter {
       dmg = Math.max(4, Math.round(dmg * 0.35));
       const blkFx = getEffect("impacts/shield-block");
       if (blkFx) this.stage.spawnEffect(blkFx, { x: defender.currentX(), y: FLOOR_Y - 18, seed: 5 });
+      this.audio?.playFoley("shield_block");
       this.stage.addPopup(`BLOCKED -${dmg}`, defender.currentX(), FLOOR_Y - 46, "#7cc8ff");
     } else {
       this.stage.addPopup(`-${dmg}`, defender.currentX(), FLOOR_Y - 44, popupColor);
@@ -331,9 +384,10 @@ export class CombatEncounter {
       statusFxId: chilledByPassive ? "status/frozen" : recipe.hit.statusFxId,
     });
 
-    // Void Warlock Soul Siphon passive
-    if (attacker === this.hero && this.derived.lifesteal > 0 && dmg > 0) {
-      const siphon = Math.max(2, Math.round(dmg * this.derived.lifesteal));
+    // Void Warlock Soul Siphon & Vampiric Siphon metamagic lifesteal
+    const totalLifesteal = this.derived.lifesteal + (metamagic?.lifestealBonus ?? 0);
+    if (attacker === this.hero && totalLifesteal > 0 && dmg > 0) {
+      const siphon = Math.max(2, Math.round(dmg * totalLifesteal));
       this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + siphon);
     }
 
@@ -345,6 +399,9 @@ export class CombatEncounter {
     if (attacker === this.hero) {
       this.comboCount++;
       this.audio?.playCue(recipe, "impact");
+      if (recipe.hit.amp >= 3) this.audio?.playFoley("heavy_impact");
+    } else {
+      this.audio?.playFoley("heavy_impact");
     }
 
     // Check Victory / Defeat
@@ -353,11 +410,13 @@ export class CombatEncounter {
       const deathFx = getEffect("spawn/shatter-death");
       if (deathFx) this.stage.spawnEffect(deathFx, { x: this.enemy.baseX, y: FLOOR_Y, seed: 7 });
       this.stage.addPopup("VICTORY!", 178, 84, "#ffe27a");
+      this.audio?.playFoley("victory_fanfare");
       this.log(`${this.enemy.name} defeated!`);
       this.onEnd?.("victory");
     } else if (this.hero.hp <= 0 && !this.outcome) {
       this.outcome = "defeat";
       this.stage.addPopup("DEFEATED", 178, 84, "#ff5a50");
+      this.audio?.playFoley("defeat_sting");
       this.log("You fell in the Gauntlet.");
       this.onEnd?.("defeat");
     }

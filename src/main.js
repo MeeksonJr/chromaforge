@@ -23,6 +23,7 @@ import { STANCES, STANCE_LIST, WEAPONS, validatePoseTrack } from "./engine/stanc
 import { STARTER_RECIPES, compileRecipe, normalizeRecipe, resolvePaletteRamp } from "./engine/recipe.js";
 import { analyzeMoveBalance } from "./engine/balancer.js";
 import { AudioBridge } from "./engine/audio-bridge.js";
+import { MusicEngine, trackIdForContext } from "./engine/music-engine.js";
 import { StudioStage, ArenaStage } from "./engine/stage.js";
 import { exportMoveBundleZip, buildContactSheetPNG, renderMoveFrames } from "./studio/exporter.js";
 import { generateOklchRamp } from "./studio/palette-lab.js";
@@ -42,6 +43,12 @@ import {
   pickEncounterForFloor,
   resolveEncounterChoice,
 } from "./game/rpg-system.js";
+import {
+  MetamagicDeck,
+  STARTER_DECK_IDS,
+  cardRarityForRecipe,
+  rollBoosterPack,
+} from "./game/deck-system.js";
 import { GauntletRun } from "./game/gauntlet.js";
 import { CombatEncounter } from "./game/combat-loop.js";
 
@@ -52,6 +59,10 @@ let heroProfile = appState.heroProfile;
 const audio = new AudioBridge();
 audio.muted = settings.muted;
 audio.volume = settings.volume;
+
+const music = new MusicEngine();
+music.setVolume(settings.musicVolume ?? 0.42);
+music.setMuted(!!settings.musicMuted);
 
 const studioStage = new StudioStage();
 studioStage.setBackdrop(settings.defaultBackdrop ?? "ground");
@@ -73,10 +84,12 @@ let currentRecipe = structuredClone(grimoire[0]);
 let compiledCurrent = compileRecipe(currentRecipe);
 
 let gauntlet = new GauntletRun(101);
+let metamagicDeck = new MetamagicDeck(STARTER_DECK_IDS);
 let encounter = null;
 let ghostBuild = null;
 let pendingAdvantage = false;
 let carryOverHp = null;
+let inCampfire = false;
 let bootFinished = false;
 
 // Codex state
@@ -504,8 +517,52 @@ function runInBrowserAudit(compiled) {
   return { ok, text: lines.join("\n") };
 }
 
-// ==================== ARENA / D&D GAUNTLET ====================
+// ==================== ARENA / D&D GAUNTLET & METAMAGIC DECK ====================
+function syncLevelMusic() {
+  const trackId = trackIdForContext(activeMode, gauntlet.currentFloor?.floor ?? 1, !!ghostBuild, inCampfire);
+  music.setTrack(trackId);
+  const track = music.getCurrentTrack();
+  const badge = $("now-playing-badge");
+  if (badge) badge.textContent = `♪ ${track.title}`;
+}
+
+function renderMetamagicHand() {
+  const handEl = $("metamagic-hand");
+  const statusEl = $("deck-status");
+  const pillEl = $("active-metamagic-pill");
+  if (!handEl) return;
+
+  statusEl.textContent = `Draw: ${metamagicDeck.drawPile.length} · Discard: ${metamagicDeck.discardPile.length}`;
+  if (metamagicDeck.activeCard) {
+    pillEl.textContent = `PRIMED: ${metamagicDeck.activeCard.name.toUpperCase()}`;
+    pillEl.classList.remove("hidden");
+  } else {
+    pillEl.classList.add("hidden");
+  }
+
+  handEl.innerHTML = metamagicDeck.hand
+    .map(
+      (c, i) => `<button class="meta-card rarity-${c.rarity}" data-meta-idx="${i}" data-testid="meta-card-${i}">
+        <div class="meta-card-top">
+          <strong>${c.name}</strong>
+          <span class="badge">${c.cost} MP · ${c.tag}</span>
+        </div>
+        <small>${c.desc}</small>
+      </button>`
+    )
+    .join("");
+
+  handEl.querySelectorAll(".meta-card").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const res = encounter?.playMetamagicCard(Number(btn.dataset.metaIdx));
+      if (res?.ok) renderMetamagicHand();
+    });
+  });
+}
+
 function openCampfireEncounter(floorNum) {
+  inCampfire = true;
+  syncLevelMusic();
   const enc = pickEncounterForFloor(floorNum);
   const modal = $("dnd-encounter-modal");
   $("dnd-enc-title").textContent = enc.title;
@@ -562,9 +619,11 @@ function openCampfireEncounter(floorNum) {
 
 function startEncounter(ghostDuel = null) {
   ghostBuild = ghostDuel;
+  inCampfire = false;
   const floorData = gauntlet.currentFloor;
   $("reward-modal").classList.add("hidden");
   $("dnd-encounter-modal").classList.add("hidden");
+  $("booster-modal").classList.add("hidden");
   $("combat-log").innerHTML = "";
 
   encounter = new CombatEncounter({
@@ -572,6 +631,7 @@ function startEncounter(ghostDuel = null) {
     heroMoves: grimoire,
     floorData,
     heroProfile,
+    metamagicDeck,
     advantageNext: pendingAdvantage,
     initialHeroHp: ghostDuel ? null : carryOverHp,
     audioBridge: audio,
@@ -635,6 +695,8 @@ function startEncounter(ghostDuel = null) {
 
   renderGauntletHeader();
   renderArenaMoveCards();
+  renderMetamagicHand();
+  syncLevelMusic();
 }
 
 function renderGauntletHeader() {
@@ -652,10 +714,11 @@ function renderArenaMoveCards() {
   el.innerHTML = grimoire
     .map((m, i) => {
       const bal = applyHeroStatsToBalance(analyzeMoveBalance(m), heroProfile, m);
-      return `<button class="move-card" data-cast-slot="${i}" data-testid="cast-move-${i}">
+      const rarity = cardRarityForRecipe(m, bal);
+      return `<button class="move-card rarity-${rarity}" data-cast-slot="${i}" data-testid="cast-move-${i}">
         <strong>[${i + 1}] ${m.name}</strong>
         <small>${bal.baseDamage} DMG · ${bal.manaCost} MP · ${bal.startupFrames}f</small>
-        <small style="color:var(--accent)">${m.element.toUpperCase()} · ${m.weapon}</small>
+        <small style="color:var(--accent)">${m.element.toUpperCase()} · ${m.weapon} · ${rarity.toUpperCase()}</small>
       </button>`;
     })
     .join("");
@@ -663,7 +726,10 @@ function renderArenaMoveCards() {
   el.querySelectorAll(".move-card").forEach((btn) => {
     btn.addEventListener("click", () => {
       const res = encounter?.castHeroMove(Number(btn.dataset.castSlot));
-      if (res?.ok && !arenaStage.reducedMotion) navigator.vibrate?.(18);
+      if (res?.ok) {
+        renderMetamagicHand();
+        if (!arenaStage.reducedMotion) navigator.vibrate?.(18);
+      }
     });
   });
 }
@@ -725,14 +791,64 @@ function updateArenaHUD() {
     const bal = applyHeroStatsToBalance(analyzeMoveBalance(grimoire[i]), heroProfile, grimoire[i]);
     btn.disabled = !encounter.canHeroAct() || hero.mana < bal.manaCost;
   });
+  document.querySelectorAll("#metamagic-hand .meta-card").forEach((btn, i) => {
+    const card = metamagicDeck.hand[i];
+    btn.disabled = !card || !encounter.canHeroAct() || !!metamagicDeck.activeCard || hero.mana < card.cost;
+  });
   $("btn-hero-guard").disabled = !encounter.canHeroAct();
+  $("btn-redraw-hand").disabled = !encounter.canHeroAct();
+  $("btn-open-booster").disabled = (heroProfile.gold ?? 0) < 25;
 }
 
 function bindArenaEvents() {
   $("btn-hero-guard").addEventListener("click", () => encounter?.triggerHeroGuard());
+  $("btn-redraw-hand").addEventListener("click", () => {
+    if (!encounter?.canHeroAct()) return;
+    metamagicDeck.redrawHand();
+    audio.playFoley("card_draw");
+    renderMetamagicHand();
+  });
+
+  $("btn-open-booster").addEventListener("click", () => {
+    if ((heroProfile.gold ?? 0) < 25) {
+      showToast("Need 25 Gold to open a Booster Pack!");
+      return;
+    }
+    heroProfile.gold -= 25;
+    persistState();
+    refreshHeroUI();
+    audio.playFoley("booster_open");
+    const pulls = rollBoosterPack();
+    const grid = $("booster-choices");
+    grid.innerHTML = pulls
+      .map(
+        (c, i) => `<button class="meta-card rarity-${c.rarity}" data-pull-idx="${i}" data-testid="booster-pick-${i}">
+          <div class="meta-card-top">
+            <strong>${c.name}</strong>
+            <span class="badge">${c.cost} MP · ${c.tag}</span>
+          </div>
+          <small>${c.desc}</small>
+        </button>`
+      )
+      .join("");
+    grid.querySelectorAll("button").forEach((b) => {
+      b.addEventListener("click", () => {
+        const picked = pulls[Number(b.dataset.pullIdx)];
+        metamagicDeck.addCard(picked.id);
+        audio.playFoley("card_draw");
+        $("booster-modal").classList.add("hidden");
+        renderMetamagicHand();
+        showToast(`Added ${picked.name} to your Campaign Deck!`);
+      });
+    });
+    $("booster-modal").classList.remove("hidden");
+  });
+  $("btn-close-booster").addEventListener("click", () => $("booster-modal").classList.add("hidden"));
+
   $("btn-restart-run").addEventListener("click", () => {
     carryOverHp = null;
     pendingAdvantage = false;
+    metamagicDeck = new MetamagicDeck(STARTER_DECK_IDS);
     gauntlet = new GauntletRun(Math.floor(Math.random() * 9000) + 100);
     startEncounter(null);
   });
@@ -1011,7 +1127,9 @@ function initCharacterAndTitle() {
   $("btn-test-d20").addEventListener("click", () => {
     const roll = rollD20({ modifier: Math.floor((heroProfile.stats.int - 10) / 2), dc: 12 });
     charPreviewStage.triggerTestRoll(roll);
-    audio.playCue(currentRecipe, roll.isNat20 ? "impact" : "release");
+    audio.playFoley("dice_roll");
+    if (roll.isNat20) audio.playFoley("nat20_fanfare");
+    else if (roll.isNat1) audio.playFoley("nat1_fumble");
   });
 
   $("btn-save-enter-campaign").addEventListener("click", () => {
@@ -1041,10 +1159,18 @@ function initCharacterAndTitle() {
 function applySettingsToRuntime() {
   audio.volume = settings.volume;
   audio.muted = settings.muted;
+  music.setVolume(settings.musicVolume ?? 0.42);
+  music.setMuted(!!settings.musicMuted);
+
   const audioBtn = $("btn-audio-toggle");
   if (audioBtn) {
     audioBtn.textContent = settings.muted ? "SFX: OFF" : "SFX: ON";
     audioBtn.setAttribute("aria-pressed", settings.muted ? "true" : "false");
+  }
+  const musicBtn = $("btn-music-toggle");
+  if (musicBtn) {
+    musicBtn.textContent = settings.musicMuted ? "Music: OFF" : "Music: ON";
+    musicBtn.setAttribute("aria-pressed", settings.musicMuted ? "true" : "false");
   }
   setReducedMotion(settings.reducedMotion);
   document.body.classList.toggle("crt-scanlines", !!settings.crtScanlines);
@@ -1055,7 +1181,10 @@ function applySettingsToRuntime() {
 function openSettingsModal() {
   $("rng-set-volume").value = settings.volume;
   $("val-set-volume").textContent = `${Math.round(settings.volume * 100)}%`;
+  $("rng-set-music-vol").value = settings.musicVolume ?? 0.42;
+  $("val-set-music-vol").textContent = `${Math.round((settings.musicVolume ?? 0.42) * 100)}%`;
   $("chk-set-muted").checked = settings.muted;
+  $("chk-set-music-muted").checked = !!settings.musicMuted;
   $("chk-set-reduced").checked = settings.reducedMotion;
   $("chk-set-crt").checked = settings.crtScanlines;
   $("sel-set-backdrop").value = settings.defaultBackdrop ?? "ground";
@@ -1082,8 +1211,21 @@ function initSettingsModal() {
     persistState();
   });
 
+  $("rng-set-music-vol").addEventListener("input", (e) => {
+    settings.musicVolume = Number(e.target.value);
+    $("val-set-music-vol").textContent = `${Math.round(settings.musicVolume * 100)}%`;
+    applySettingsToRuntime();
+    persistState();
+  });
+
   $("chk-set-muted").addEventListener("change", (e) => {
     settings.muted = e.target.checked;
+    applySettingsToRuntime();
+    persistState();
+  });
+
+  $("chk-set-music-muted").addEventListener("change", (e) => {
+    settings.musicMuted = e.target.checked;
     applySettingsToRuntime();
     persistState();
   });
@@ -1137,7 +1279,9 @@ function switchModeImmediate(mode) {
     startEncounter(null);
   } else if (mode === "arena") {
     renderArenaMoveCards();
+    renderMetamagicHand();
   }
+  syncLevelMusic();
 }
 
 function navigateTo(mode, afterSwap = null) {
@@ -1148,6 +1292,7 @@ function navigateTo(mode, afterSwap = null) {
     return;
   }
 
+  audio.playFoley("transition_whoosh");
   transitionCanvas.classList.remove("hidden");
   transitionCtrl.play(
     settings.transitionStyle,
@@ -1247,7 +1392,14 @@ function setReducedMotion(enabled) {
 }
 
 function setupMobileAndPwa() {
-  const unlockOnce = () => audio.unlock();
+  const unlockOnce = () => {
+    audio.unlock();
+    const ctx = audio.getContext() ?? audio.ensureContext();
+    if (ctx) {
+      music.unlock(ctx);
+      syncLevelMusic();
+    }
+  };
   window.addEventListener("touchstart", unlockOnce, { once: true, passive: true });
   window.addEventListener("pointerdown", unlockOnce, { once: true, passive: true });
   window.addEventListener("keydown", unlockOnce, { once: true, passive: true });
@@ -1301,6 +1453,17 @@ document.querySelectorAll(".tab-btn, .mob-tab-btn").forEach((btn) => {
   btn.addEventListener("click", () => navigateTo(btn.dataset.mode));
 });
 
+$("btn-music-toggle")?.addEventListener("click", () => {
+  settings.musicMuted = !settings.musicMuted;
+  if (!settings.musicMuted) {
+    audio.unlock();
+    const ctx = audio.getContext() ?? audio.ensureContext();
+    if (ctx) music.unlock(ctx);
+  }
+  applySettingsToRuntime();
+  persistState();
+});
+
 $("btn-audio-toggle").addEventListener("click", () => {
   settings.muted = !settings.muted;
   if (!settings.muted) audio.unlock();
@@ -1332,6 +1495,7 @@ rebuildStudioModule();
 setupMobileAndPwa();
 applySettingsToRuntime();
 checkUrlParamsAndHash();
+syncLevelMusic();
 runBootSequence();
 
 // Expose read-only inspection metrics for automated E2E verification
@@ -1345,13 +1509,19 @@ window.__CHROMAFORGE__ = {
   getHeroProfile: () => heroProfile,
   getSettings: () => settings,
   getLastRoll: () => encounter?.lastRoll ?? null,
+  getMusicTrack: () => music.getCurrentTrack(),
   isReducedMotion: () => studioStage.reducedMotion,
   skipBoot: finishBootScreen,
 };
 
 let lastTime = performance.now();
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) lastTime = performance.now();
+  if (document.hidden) {
+    music.pause();
+  } else {
+    lastTime = performance.now();
+    music.resume();
+  }
 });
 
 function frameLoop(now) {

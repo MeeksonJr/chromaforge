@@ -6,7 +6,9 @@ import { createFrame, createFx, PAL, fit } from "../../vendor/pixelfx/src/core/i
 import { STARTER_RECIPES, compileRecipe, normalizeRecipe } from "../../src/engine/recipe.js";
 import { validatePoseTrack } from "../../src/engine/stances.js";
 import { analyzeMoveBalance } from "../../src/engine/balancer.js";
-import { renderMoveAudioBuffer, encodeWAV } from "../../src/engine/audio-bridge.js";
+import { renderMoveAudioBuffer, encodeWAV, FOLEY_PRESETS, zzfxGenerate } from "../../src/engine/audio-bridge.js";
+import { LEVEL_TRACKS, trackIdForContext } from "../../src/engine/music-engine.js";
+import { MetamagicDeck, applyMetamagicToRecipe, rollBoosterPack, cardRarityForRecipe } from "../../src/game/deck-system.js";
 import { exportMoveBundleZip } from "../../src/studio/exporter.js";
 import { generateOklchRamp, blendPalettes } from "../../src/studio/palette-lab.js";
 import { encodeBuildToken, decodeBuildToken, encodeMoveToken, decodeMoveToken } from "../../src/share/grimoire-codec.js";
@@ -314,5 +316,61 @@ describe("ChromaForge 2.0: D&D RPG System, d20 Engine & PixelFX Transitions", ()
     pedestal.triggerTestRoll({ raw: 20, isNat20: true, isNat1: false });
     pedestal.step(1 / 30);
     expect(pedestal.render().some((v) => v > 0)).toBe(true);
+  });
+});
+
+describe("Holographic Deckbuilder, Metamagic & Multi-Level Audio", () => {
+  it("draws, plays, consumes, reshuffles MetamagicDeck and rolls booster packs", () => {
+    const deck = new MetamagicDeck();
+    expect(deck.hand).toHaveLength(3);
+    const played = deck.playCard(0);
+    expect(played).toBeTruthy();
+    expect(deck.activeCard?.id).toBe(played.id);
+    const consumed = deck.consumeActive();
+    expect(consumed.id).toBe(played.id);
+    expect(deck.activeCard).toBeNull();
+    expect(deck.hand).toHaveLength(3);
+
+    deck.redrawHand();
+    expect(deck.hand).toHaveLength(3);
+    const pack = rollBoosterPack();
+    expect(pack).toHaveLength(3);
+
+    const quick = applyMetamagicToRecipe(STARTER_RECIPES[0], "quickened");
+    expect(quick.recipe.windup.duration).toBeLessThan(STARTER_RECIPES[0].windup.duration);
+
+    const prism = applyMetamagicToRecipe(STARTER_RECIPES[0], "prismatic_shift");
+    expect(Array.isArray(prism.recipe.palette)).toBe(true);
+    expect(prism.recipe.palette).toHaveLength(7);
+    expect(cardRarityForRecipe(prism.recipe)).toBe("chromatic");
+
+    const vamp = applyMetamagicToRecipe(STARTER_RECIPES[0], "vampiric_siphon");
+    expect(vamp.lifestealBonus).toBe(0.35);
+    expect(vamp.bonusFxId).toBe("shadow/life-steal");
+  });
+
+  it("provides 10 looping level tracks and 14 non-empty ZzFX fighting/UI foley presets", () => {
+    expect(Object.keys(LEVEL_TRACKS)).toHaveLength(10);
+    for (const track of Object.values(LEVEL_TRACKS)) {
+      expect(track.lead).toHaveLength(16);
+      expect(track.arp).toHaveLength(16);
+      expect(track.bass).toHaveLength(16);
+      expect(track.drums).toHaveLength(16);
+      expect(track.bpm).toBeGreaterThanOrEqual(80);
+    }
+
+    expect(trackIdForContext("title")).toBe("title");
+    expect(trackIdForContext("character")).toBe("character");
+    expect(trackIdForContext("studio")).toBe("studio");
+    expect(trackIdForContext("arena", 1, false, false)).toBe("floor_1");
+    expect(trackIdForContext("arena", 5, false, false)).toBe("floor_5");
+    expect(trackIdForContext("arena", 2, true, false)).toBe("ghost");
+    expect(trackIdForContext("arena", 2, false, true)).toBe("campfire");
+
+    expect(Object.keys(FOLEY_PRESETS)).toHaveLength(14);
+    for (const [name, params] of Object.entries(FOLEY_PRESETS)) {
+      const pcm = zzfxGenerate(...params);
+      expect(pcm.some((s) => Math.abs(s) > 0.005), `foley ${name} non-silent`).toBe(true);
+    }
   });
 });

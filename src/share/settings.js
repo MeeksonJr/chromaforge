@@ -16,6 +16,8 @@ export const TRANSITION_STYLES = [
 export const DEFAULT_SETTINGS = {
   volume: 0.7,
   muted: false,
+  musicVolume: 0.42,
+  musicMuted: false,
   reducedMotion: false,
   transitionStyle: "transitions/diamond-wipe",
   crtScanlines: false,

@@ -58,7 +58,9 @@
       <button id="btn-open-settings" class="btn btn-ghost" data-testid="btn-open-settings" aria-label="Open Game Settings">Settings</button>
       <button id="btn-share-build" class="btn btn-ghost" data-testid="btn-share-build" title="Copy shareable #grimoire URL">Share</button>
       <button id="btn-motion-toggle" class="btn btn-ghost" data-testid="btn-motion-toggle" aria-pressed="false" title="Toggle reduced camera shake">Motion: ON</button>
+      <button id="btn-music-toggle" class="btn btn-ghost" data-testid="btn-music-toggle" aria-pressed="false">Music: ON</button>
       <button id="btn-audio-toggle" class="btn btn-ghost" data-testid="btn-audio-toggle" aria-pressed="false">SFX: ON</button>
+      <span id="now-playing-badge" class="telemetry" data-testid="now-playing-badge" aria-label="Current soundtrack">♪ Embers</span>
       <span id="telemetry-badge" class="telemetry" data-testid="telemetry-badge" aria-label="Render frame time">0.0 ms/f</span>
     </div>
   </header>
@@ -419,12 +421,35 @@
           </div>
         </div>
 
+        <div class="deck-bar" aria-label="Metamagic Spell Deck">
+          <div class="deck-bar-header">
+            <span id="deck-status" class="telemetry" data-testid="deck-status">Draw: 3 · Discard: 0</span>
+            <span id="active-metamagic-pill" class="pill hidden" data-testid="active-metamagic-pill">PRIMED</span>
+            <div class="deck-bar-actions">
+              <button id="btn-redraw-hand" class="btn btn-mini" data-testid="btn-redraw-hand">Redraw Hand</button>
+              <button id="btn-open-booster" class="btn btn-mini btn-accent" data-testid="btn-open-booster">Booster Pack (25g)</button>
+            </div>
+          </div>
+          <div id="metamagic-hand" class="metamagic-hand" data-testid="metamagic-hand" role="group" aria-label="Metamagic modifier hand"></div>
+        </div>
+
         <div class="arena-controls">
           <div id="arena-move-cards" class="move-cards" data-testid="arena-move-cards" role="group" aria-label="Forged Grimoire moves"></div>
           <button id="btn-hero-guard" class="btn btn-guard" data-testid="btn-hero-guard">
             <strong>Aegis Guard [Space]</strong>
             <small>-65% DMG · +28 Mana</small>
           </button>
+        </div>
+
+        <!-- Booster Pack Modal -->
+        <div id="booster-modal" class="reward-modal hidden" data-testid="booster-modal" role="dialog" aria-modal="true" aria-labelledby="booster-title">
+          <div class="reward-card">
+            <span class="badge badge-impact" style="align-self:center">ARCANA BOOSTER PACK</span>
+            <h2 id="booster-title">Pick 1 Holographic Metamagic Card</h2>
+            <p class="muted">Added directly to your Campaign Metamagic Deck!</p>
+            <div id="booster-choices" class="booster-grid" data-testid="booster-choices"></div>
+            <button id="btn-close-booster" class="btn btn-ghost">Close</button>
+          </div>
         </div>
 
         <!-- Floor Cleared Rune Reward Modal -->
@@ -499,22 +524,29 @@
         <input id="rng-set-volume" type="range" min="0" max="1" step="0.05" value="0.7" />
       </div>
 
-      <div class="field-row">
-        <label class="inline-check" for="chk-set-muted"><input type="checkbox" id="chk-set-muted" /> Mute SFX</label>
-        <label class="inline-check" for="chk-set-reduced"><input type="checkbox" id="chk-set-reduced" /> Reduced Motion</label>
+      <div class="slider-row">
+        <span><label for="rng-set-music-vol">Music Volume</label> <b id="val-set-music-vol">42%</b></span>
+        <input id="rng-set-music-vol" type="range" min="0" max="1" step="0.02" value="0.42" />
       </div>
 
       <div class="field-row">
+        <label class="inline-check" for="chk-set-muted"><input type="checkbox" id="chk-set-muted" /> Mute SFX</label>
+        <label class="inline-check" for="chk-set-music-muted"><input type="checkbox" id="chk-set-music-muted" /> Mute Music</label>
+      </div>
+
+      <div class="field-row">
+        <label class="inline-check" for="chk-set-reduced"><input type="checkbox" id="chk-set-reduced" /> Reduced Motion</label>
         <label class="inline-check" for="chk-set-crt"><input type="checkbox" id="chk-set-crt" data-testid="chk-set-crt" /> CRT Scanlines</label>
-        <div class="field-group">
-          <label for="sel-set-backdrop">Default Backdrop</label>
-          <select id="sel-set-backdrop">
-            <option value="ground">Stone Ground</option>
-            <option value="sky">Night Sky</option>
-            <option value="dark">Dark Void</option>
-            <option value="light">Light Paper</option>
-          </select>
-        </div>
+      </div>
+
+      <div class="field-group">
+        <label for="sel-set-backdrop">Default Backdrop</label>
+        <select id="sel-set-backdrop">
+          <option value="ground">Stone Ground</option>
+          <option value="sky">Night Sky</option>
+          <option value="dark">Dark Void</option>
+          <option value="light">Light Paper</option>
+        </select>
       </div>
 
       <div class="field-group">

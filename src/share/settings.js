@@ -19,6 +19,7 @@ export const DEFAULT_SETTINGS = {
   musicVolume: 0.42,
   musicMuted: false,
   audioMode: "synth",
+  combatPacing: "realtime",
   reducedMotion: false,
   transitionStyle: "transitions/diamond-wipe",
   crtScanlines: false,

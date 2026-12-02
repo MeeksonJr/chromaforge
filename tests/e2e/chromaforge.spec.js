@@ -78,17 +78,35 @@ test.describe("ChromaForge End-to-End Verification", () => {
     expect(asepriteJson.frames.length).toBeGreaterThan(4);
     expect(asepriteJson.meta.pixelfx.act).toBeDefined();
 
-    // 5. Verify 244 Effect Codex search
+    // 5. Verify 244 Effect Codex search & clean decimal duration formatting
     await page.getByTestId("tab-codex").click();
     await expect(page.getByTestId("codex-search")).toBeVisible({ timeout: 5000 });
     await page.getByTestId("codex-search").fill("frost");
     await expect(page.getByTestId("codex-grid")).toContainText("Frost");
+    const codexText = await page.getByTestId("codex-grid").textContent();
+    expect(codexText).not.toMatch(/\d\.\d{4,}s/);
 
-    // 6. Enter D&D Gauntlet Campaign, prime a Metamagic Card, open Booster Pack & cast move
+    // 6. Enter D&D Gauntlet Campaign, verify Zero-Scroll Desktop Arena, Tactical Mode & Pause, cards, cast
     await page.getByTestId("tab-arena").click();
     await expect(page.getByTestId("arena-canvas")).toBeVisible({ timeout: 5000 });
     await expect(page.getByTestId("now-playing-badge")).toContainText("Cinder Skirmish");
     await expect(page.getByTestId("enemy-hud-name")).toHaveText("Ember Sentinel");
+
+    // Verify Zero-Scroll Desktop Arena (1280x720) — canvas, Move 1, and Guard fit cleanly above 720px!
+    const arenaBox = await page.getByTestId("arena-canvas").boundingBox();
+    const move0Box = await page.getByTestId("cast-move-0").boundingBox();
+    const guardBox = await page.getByTestId("btn-hero-guard").boundingBox();
+    expect(arenaBox.y + arenaBox.height).toBeLessThanOrEqual(720);
+    expect(move0Box.y + move0Box.height).toBeLessThanOrEqual(720);
+    expect(guardBox.y + guardBox.height).toBeLessThanOrEqual(720);
+
+    // Toggle Combat Pacing & Pause
+    await page.getByTestId("btn-combat-pacing").click();
+    await expect(page.getByTestId("btn-combat-pacing")).toContainText("Tactical Turn");
+    await page.getByTestId("btn-arena-pause").click();
+    await expect(page.getByTestId("btn-arena-pause")).toHaveAttribute("aria-pressed", "true");
+    await page.getByTestId("btn-arena-pause").click();
+    await expect(page.getByTestId("btn-arena-pause")).toHaveAttribute("aria-pressed", "false");
 
     await page.getByTestId("btn-summon-familiar").click();
     await expect(page.getByTestId("familiar-badge")).toContainText("Cinder Skull");
@@ -137,9 +155,22 @@ test.describe("ChromaForge End-to-End Verification", () => {
       }
     }
 
-    // 7. DM Campaign Studio: author custom dungeon, share #campaign= hash, playtest, and switch to Daily Seed Run
+    // 7. DM Campaign Studio: Live room preview, author custom dungeon, share #campaign= hash, playtest, and Daily Seed Run
     await page.getByTestId("tab-dm").click();
     await expect(page.getByTestId("inp-dm-title")).toBeVisible({ timeout: 5000 });
+    await expect(page.getByTestId("dm-preview-canvas")).toBeVisible();
+    await page.waitForTimeout(250);
+    const dmHasPixels = await page.evaluate(() => {
+      const c = document.querySelector("[data-testid='dm-preview-canvas']");
+      const ctx = c.getContext("2d");
+      const data = ctx.getImageData(0, 0, c.width, c.height).data;
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i] + data[i + 1] + data[i + 2] > 35) return true;
+      }
+      return false;
+    });
+    expect(dmHasPixels).toBe(true);
+    await page.getByTestId("btn-dm-preview-attack").click();
     await page.getByTestId("inp-dm-title").fill("Obsidian Vault");
     await page.getByTestId("inp-dm-enemy-name").fill("Starforged Warden");
     await page.getByTestId("btn-dm-share").click();
@@ -220,7 +251,21 @@ test.describe("ChromaForge End-to-End Verification", () => {
     await expect(page.getByTestId("active-metamagic-pill")).toBeVisible();
 
     const move0 = page.getByTestId("cast-move-0");
-    expect((await move0.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    const logBox = await page.getByTestId("combat-log").boundingBox();
+    const move0MobBox = await move0.boundingBox();
+    expect(move0MobBox.height).toBeGreaterThanOrEqual(44);
+    expect(move0MobBox.y).toBeGreaterThan(0);
+
+    // Medium Laptop 1024x768 check inside a temporary page: Studio canvas must sit ABOVE left panel!
+    const laptopPage = await context.newPage();
+    await laptopPage.setViewportSize({ width: 1024, height: 768 });
+    await laptopPage.goto("/?mode=studio");
+    await expect(laptopPage.getByTestId("studio-canvas")).toBeVisible();
+    const lapCanvas = await laptopPage.getByTestId("studio-canvas").boundingBox();
+    const lapPanel = await laptopPage.locator(".panel-left").boundingBox();
+    expect(lapCanvas.y).toBeLessThan(lapPanel.y);
+    await laptopPage.close();
+    void logBox;
 
     const enemyTrack = page.locator("#enemy-hp-track");
     const startVal = Number(await enemyTrack.getAttribute("aria-valuenow"));

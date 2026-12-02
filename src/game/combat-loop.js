@@ -72,6 +72,7 @@ export class CombatEncounter {
     initialHeroHp = null,
     audioBridge = null,
     ghostDuel = null,
+    combatPacing = "realtime",
     onLog = null,
     onEnd = null,
     onEvent = null,
@@ -81,6 +82,11 @@ export class CombatEncounter {
     this.onLog = onLog;
     this.onEnd = onEnd;
     this.onEvent = onEvent;
+    this.combatPacing = combatPacing === "tactical" ? "tactical" : "realtime";
+    this.paused = false;
+    this.damageDealt = 0;
+    this.turnsTaken = 0;
+    this.interruptsLanded = 0;
 
     this.heroProfile = heroProfile ?? createHeroProfile("spellblade");
     this.derived = computeDerivedStats(this.heroProfile);
@@ -168,8 +174,32 @@ export class CombatEncounter {
     return !this.outcome && !this.heroAction && this.hero.state === "idle";
   }
 
+  setPaused(val) {
+    if (this.outcome) return false;
+    this.paused = !!val;
+    return this.paused;
+  }
+
+  togglePaused() {
+    if (this.outcome) return false;
+    this.paused = !this.paused;
+    return this.paused;
+  }
+
+  setCombatPacing(mode) {
+    this.combatPacing = mode === "tactical" ? "tactical" : "realtime";
+  }
+
+  getEnemyTelegraphProgress() {
+    if (this.enemy.state !== "windup" || !this.enemyAction) return 0;
+    const startT = Math.min(-0.08, this.enemyAction.compiled?.act?.poses?.[0]?.[0] ?? -0.45);
+    return Math.max(0, Math.min(1, 1 - this.enemyAction.t / startT));
+  }
+
   triggerHeroGuard() {
     if (!this.canHeroAct()) return false;
+    this.turnsTaken++;
+    this.paused = false;
     this.heroGuardT = 1.1;
     this.hero.mana = Math.min(this.hero.maxMana, this.hero.mana + 28);
     if (this.derived.guardHeal > 0) {
@@ -289,6 +319,8 @@ export class CombatEncounter {
       return { ok: false, reason: "mana" };
     }
     this.hero.mana -= bal.manaCost;
+    this.turnsTaken++;
+    this.paused = false;
     this.heroAction = this._beginAction(this.hero, this.enemy, recipe, bal, metaResult);
     this.log(
       `You channel ${recipe.name}${activeMeta ? ` + ${activeMeta.name}` : ""} (${bal.startupFrames}f startup, ${bal.manaCost} MP).`
@@ -436,7 +468,10 @@ export class CombatEncounter {
       if (critFx) this.stage.spawnEffect(critFx, { x: defender.currentX(), y: FLOOR_Y - 22, seed: 3 });
       this.stage.addPopup("INTERRUPT!", defender.currentX(), FLOOR_Y - 58, "#ff8fe6");
       this.audio?.playFoley("interrupt_crit");
-      if (attacker === this.hero) this.onEvent?.("interrupt", { target: defender.name });
+      if (attacker === this.hero) {
+        this.interruptsLanded++;
+        this.onEvent?.("interrupt", { target: defender.name });
+      }
       this.log(`COUNTER-INTERRUPT! Cancelled ${defender.name}'s cast for 1.5x damage!`);
     }
 
@@ -489,6 +524,7 @@ export class CombatEncounter {
     );
     if (attacker === this.hero) {
       this.comboCount++;
+      this.damageDealt += dmg;
       this.onEvent?.("hit_damage", { dmg });
       this.audio?.playCue(recipe, "impact");
       if (recipe.hit.amp >= 3) this.audio?.playFoley("heavy_impact");
@@ -571,7 +607,18 @@ export class CombatEncounter {
     return false;
   }
 
-  step(dt) {
+  step(rawDt) {
+    if (this.paused && !this.outcome) return;
+
+    // In Tactical Turn mode, slow enemy wind-ups (0.28x bullet-time) while Hero is idle & choosing,
+    // and hold enemy idle AI until the Hero acts or enemy winds up.
+    const slowBulletTime =
+      !this.outcome &&
+      this.combatPacing === "tactical" &&
+      this.canHeroAct() &&
+      this.enemy.state === "windup";
+    const dt = slowBulletTime ? rawDt * 0.28 : rawDt;
+
     const unFrozen = this.stage.step(dt, [this.hero, this.enemy]);
     if (!unFrozen) return; // Respect hit-stop freeze frames!
 
@@ -590,6 +637,7 @@ export class CombatEncounter {
         const res = ally.step(dt);
         if (res.triggered && !this.outcome && this.enemy.hp > 0) {
           this.enemy.hp = Math.max(0, this.enemy.hp - res.damage);
+          this.damageDealt += res.damage;
           this.enemy.flashT = Math.max(this.enemy.flashT, 0.06);
           if (res.statusFxId) this.enemy.setStatus(res.statusFxId, 3.0);
           const impMod = res.impactFxId ? getEffect(res.impactFxId) : null;
@@ -630,6 +678,7 @@ export class CombatEncounter {
         if (haz.owner === "hero" && !this.outcome && this.enemy.hp > 0) {
           if (haz.checkKnockbackSlam(this.enemy)) {
             this.enemy.hp = Math.max(0, this.enemy.hp - haz.slamDamage);
+            this.damageDealt += haz.slamDamage;
             this.enemy.applyHit({
               push: 0.6,
               flash: 0.08,
@@ -649,6 +698,7 @@ export class CombatEncounter {
             if (this._checkOutcome()) break;
           } else if (res.tickReady && haz.overlaps(this.enemy)) {
             this.enemy.hp = Math.max(0, this.enemy.hp - haz.tickDamage);
+            this.damageDealt += haz.tickDamage;
             if (haz.statusFxId) this.enemy.setStatus(haz.statusFxId, 3.0);
             this.stage.addPopup(`-${haz.tickDamage}`, this.enemy.currentX(), FLOOR_Y - 36, haz.color);
             this._maybeTriggerPhase2();
@@ -687,7 +737,12 @@ export class CombatEncounter {
 
     // Enemy AI decision loop
     if (!this.outcome && !this.enemyAction && this.enemy.state === "idle") {
-      this.aiNextThink -= dt;
+      if (this.combatPacing === "tactical" && this.canHeroAct()) {
+        // Hold idle decision between turns at 0.35s so the enemy only winds up once Hero commits
+        this.aiNextThink = Math.min(this.aiNextThink, 0.35);
+      } else {
+        this.aiNextThink -= dt;
+      }
       if (this.aiNextThink <= 0) {
         const pick = this.enemyMoves[Math.floor(ROT.RNG.getUniform() * this.enemyMoves.length)];
         const bal = analyzeMoveBalance(pick);

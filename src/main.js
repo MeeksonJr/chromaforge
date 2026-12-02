@@ -25,6 +25,7 @@ import { analyzeMoveBalance } from "./engine/balancer.js";
 import { AudioBridge } from "./engine/audio-bridge.js";
 import { MusicEngine, trackIdForContext } from "./engine/music-engine.js";
 import { StudioStage, ArenaStage } from "./engine/stage.js";
+import { DmRoomPreviewStage } from "./engine/dm-preview.js";
 import { exportMoveBundleZip, buildContactSheetPNG, renderMoveFrames } from "./studio/exporter.js";
 import { generateOklchRamp } from "./studio/palette-lab.js";
 import { encodeBuildToken, decodeBuildToken, decodeMoveToken, encodeCampaignToken, decodeCampaignToken } from "./share/grimoire-codec.js";
@@ -71,6 +72,7 @@ music.setMuted(!!settings.musicMuted);
 const studioStage = new StudioStage();
 studioStage.setBackdrop(settings.defaultBackdrop ?? "ground");
 const arenaStage = new ArenaStage();
+const dmPreviewStage = new DmRoomPreviewStage();
 const cardPreviews = new SpellCardPreviewManager();
 const boosterPreviews = new SpellCardPreviewManager();
 let chronicles = loadChronicles();
@@ -137,6 +139,10 @@ const arenaImg = arenaCtx.createImageData(arenaStage.w, arenaStage.h);
 const codexCanvas = $("codex-canvas");
 const codexCtx = codexCanvas.getContext("2d");
 const codexImg = codexCtx.createImageData(CODEX_W, CODEX_H);
+
+const dmCanvas = $("dm-preview-canvas");
+const dmCtx = dmCanvas ? dmCanvas.getContext("2d") : null;
+const dmImg = dmCtx ? dmCtx.createImageData(dmPreviewStage.w, dmPreviewStage.h) : null;
 
 function persistState() {
   saveAppState({ settings, heroProfile });
@@ -433,6 +439,48 @@ function bindStudioEvents() {
     rebuildStudioModule();
   });
 
+  // Quick Alchemy Presets
+  $("btn-quick-fast")?.addEventListener("click", () => {
+    currentRecipe.stance = "rapid_flurry";
+    currentRecipe.windup.duration = 0.2;
+    currentRecipe.delivery.duration = 0.3;
+    currentRecipe.hit.stop = 0.09;
+    currentRecipe.hit.amp = 2;
+    syncStudioControlsFromRecipe();
+    rebuildStudioModule();
+    showToast("Applied Quick Alchemy: Fast Interrupt!");
+  });
+
+  $("btn-quick-heavy")?.addEventListener("click", () => {
+    currentRecipe.stance = "ground_slam";
+    currentRecipe.windup.duration = 0.62;
+    currentRecipe.delivery.duration = 0.48;
+    currentRecipe.hit.stop = 0.22;
+    currentRecipe.hit.amp = 5;
+    currentRecipe.hit.push = 3.8;
+    syncStudioControlsFromRecipe();
+    rebuildStudioModule();
+    showToast("Applied Quick Alchemy: Heavy Finisher!");
+  });
+
+  $("btn-quick-surprise")?.addEventListener("click", () => {
+    const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+    currentRecipe.stance = pick(STANCE_LIST).id;
+    currentRecipe.palette = pick(PAL_NAMES);
+    currentRecipe.windup.enabled = true;
+    currentRecipe.windup.fxId = pick(ROLES.charge);
+    currentRecipe.delivery.enabled = true;
+    currentRecipe.delivery.fxId = pick(ROLES.delivery);
+    currentRecipe.delivery.trajectory = inferDeliveryKind(currentRecipe.delivery.fxId);
+    currentRecipe.impact.enabled = true;
+    currentRecipe.impact.fxId = pick(ROLES.impact);
+    currentRecipe.name = `${currentRecipe.palette[0].toUpperCase()}${currentRecipe.palette.slice(1)} Arcana`;
+    currentRecipe.seed = Math.floor(Math.random() * 900) + 1;
+    syncStudioControlsFromRecipe();
+    rebuildStudioModule();
+    showToast(`Synthesized "${currentRecipe.name}"!`);
+  });
+
   // Grimoire Slots
   document.querySelectorAll(".btn-slot").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -675,15 +723,40 @@ function startEncounter(ghostDuel = null) {
     initialHeroHp: ghostDuel ? null : carryOverHp,
     audioBridge: audio,
     ghostDuel,
+    combatPacing: settings.combatPacing ?? "realtime",
     onLog: (msg) => {
       const logEl = $("combat-log");
+      const first = logEl.firstElementChild;
+      if (first && first.dataset.rawMsg === msg) {
+        const nextCount = Number(first.dataset.count || 1) + 1;
+        first.dataset.count = String(nextCount);
+        first.textContent = `${msg} (×${nextCount})`;
+        return;
+      }
       const row = document.createElement("div");
+      row.dataset.rawMsg = msg;
+      row.dataset.count = "1";
       row.textContent = msg;
       logEl.prepend(row);
     },
     onEvent: (eventName, payload) => trackChronicle(eventName, payload),
     onEnd: (result) => {
+      const recapEl = $("run-recap-grid");
+      const defEl = $("defeat-actions");
+      if (recapEl && encounter) {
+        recapEl.innerHTML = [
+          ["Damage Dealt", `${encounter.damageDealt} DMG`],
+          ["Interrupts", String(encounter.interruptsLanded)],
+          ["Turns Taken", String(encounter.turnsTaken)],
+          ["Hero Gold", `${heroProfile.gold ?? 0}g`],
+        ]
+          .map(([k, v]) => `<div class="stat-item"><span>${k}</span><strong>${v}</strong></div>`)
+          .join("");
+        recapEl.classList.remove("hidden");
+      }
+
       if (result === "victory") {
+        defEl?.classList.add("hidden");
         carryOverHp = encounter.hero.hp;
         heroProfile.gold = (heroProfile.gold ?? 0) + 20;
         persistState();
@@ -722,8 +795,9 @@ function startEncounter(ghostDuel = null) {
         $("reward-modal").classList.remove("hidden");
       } else {
         carryOverHp = null;
+        defEl?.classList.remove("hidden");
         $("reward-title").textContent = "Defeated in the Gauntlet";
-        $("reward-desc").textContent = "Refine your moves' startup speed or hero stats, or try again!";
+        $("reward-desc").textContent = "Inspect your run telemetry below, tune your spells in the Forge, or retry!";
         $("reward-choices").innerHTML = "";
         $("btn-next-floor").textContent = "Retry Floor →";
         $("btn-next-floor").classList.remove("hidden");
@@ -846,15 +920,39 @@ function updateArenaHUD() {
   }
 
   const ts = $("arena-timeline-status");
-  if (enemy.state === "windup") {
-    ts.textContent = "ENEMY WINDING UP — STRIKE NOW TO INTERRUPT!";
+  if (encounter.paused && !encounter.outcome) {
+    ts.textContent = "PAUSED — Read Enemy Move or Adjust Strategy";
+    ts.style.color = "var(--accent)";
+  } else if (enemy.state === "windup") {
+    ts.textContent = encounter.combatPacing === "tactical"
+      ? "BULLET-TIME WIND-UP — STRIKE TO INTERRUPT!"
+      : "ENEMY WINDING UP — STRIKE NOW TO INTERRUPT!";
     ts.style.color = "var(--accent-2)";
   } else if (encounter.outcome) {
     ts.textContent = encounter.outcome === "victory" ? "VICTORY!" : "DEFEATED";
     ts.style.color = "var(--accent)";
   } else {
-    ts.textContent = "Watch Enemy Wind-Up for Counter-Interrupts";
+    ts.textContent = encounter.combatPacing === "tactical"
+      ? "Tactical Turn — Enemy Waits for Your Command"
+      : "Watch Enemy Wind-Up for Counter-Interrupts";
     ts.style.color = "var(--warn)";
+  }
+
+  const castBar = $("enemy-cast-bar");
+  if (castBar) {
+    castBar.style.width = `${Math.round(encounter.getEnemyTelegraphProgress() * 100)}%`;
+  }
+
+  const pauseBtn = $("btn-arena-pause");
+  if (pauseBtn) {
+    pauseBtn.textContent = encounter.paused ? "Resume [P]" : "Pause [P]";
+    pauseBtn.setAttribute("aria-pressed", encounter.paused ? "true" : "false");
+    pauseBtn.disabled = !!encounter.outcome;
+  }
+
+  const pacingBtn = $("btn-combat-pacing");
+  if (pacingBtn) {
+    pacingBtn.textContent = (settings.combatPacing ?? "realtime") === "tactical" ? "Mode: Tactical Turn" : "Mode: Real-Time";
   }
 
   document.querySelectorAll("#arena-move-cards .move-card").forEach((btn, i) => {
@@ -900,6 +998,21 @@ function bindArenaEvents() {
   $("btn-hero-guard").addEventListener("click", () => encounter?.triggerHeroGuard());
   $("btn-summon-familiar").addEventListener("click", () => encounter?.summonFamiliar());
   $("btn-deploy-hazard").addEventListener("click", () => encounter?.deployHazard());
+  $("btn-arena-pause")?.addEventListener("click", () => encounter?.togglePaused());
+  $("btn-combat-pacing")?.addEventListener("click", () => {
+    settings.combatPacing = (settings.combatPacing ?? "realtime") === "tactical" ? "realtime" : "tactical";
+    encounter?.setCombatPacing(settings.combatPacing);
+    persistState();
+    showToast(settings.combatPacing === "tactical" ? "Switched to Tactical Turn Pacing" : "Switched to Real-Time Action Pacing");
+  });
+  $("btn-defeat-forge")?.addEventListener("click", () => {
+    $("reward-modal").classList.add("hidden");
+    navigateTo("studio");
+  });
+  $("btn-defeat-hero")?.addEventListener("click", () => {
+    $("reward-modal").classList.add("hidden");
+    navigateTo("character");
+  });
   $("btn-redraw-hand").addEventListener("click", () => {
     if (!encounter?.canHeroAct()) return;
     metamagicDeck.redrawHand();
@@ -996,11 +1109,14 @@ function bindArenaEvents() {
       encounter?.summonFamiliar();
     } else if (e.key === "h" || e.key === "H") {
       encounter?.deployHazard();
+    } else if (e.key === "p" || e.key === "P") {
+      encounter?.togglePaused();
     }
   });
 }
 
 // ==================== CODEX (ALL 244 EFFECTS) ====================
+const fmtDur = (d) => `${Number(Number(d ?? 0).toFixed(2))}s`;
 function initCodex() {
   $("codex-category").innerHTML =
     `<option value="all">All ${categories.length} Categories (${ALL_EFFECTS.length})</option>` +
@@ -1028,7 +1144,7 @@ function initCodex() {
         (item) =>
           `<button class="codex-item ${codexSelected?.id === item.id ? "active" : ""}" data-fx-id="${item.id}">
             <strong>${item.name}</strong>
-            <small>${item.id} · ${item.loop ? "LOOP" : `${item.duration}s`}${item.hasAct ? " · 3D ACT" : ""}</small>
+            <small>${item.id} · ${item.loop ? "LOOP" : fmtDur(item.duration)}${item.hasAct ? " · 3D ACT" : ""}</small>
           </button>`
       )
       .join("");
@@ -1089,7 +1205,7 @@ function loadCodexPreview() {
   $("codex-detail-desc").textContent = codexSelected.desc;
   $("codex-detail-meta").innerHTML = [
     ["ID", codexSelected.id],
-    ["Duration", codexSelected.loop ? `${codexSelected.duration}s (Loop)` : `${codexSelected.duration}s`],
+    ["Duration", codexSelected.loop ? `${fmtDur(codexSelected.duration)} (Loop)` : fmtDur(codexSelected.duration)],
     ["Has 3D Act", codexSelected.hasAct ? (codexSelected.onBody ? "Yes (onBody)" : "Yes") : "No"],
     ["Native Size", `${codexSelected.size[0]}x${codexSelected.size[1]}`],
   ]
@@ -1530,6 +1646,7 @@ function renderDmStudio() {
   $("dm-tint-swatches").querySelectorAll(".tint-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.tint.toLowerCase() === room.enemyTint.toLowerCase());
   });
+  dmPreviewStage.syncRoom(room, heroProfile);
 }
 
 function initDmStudio() {
@@ -1575,24 +1692,31 @@ function initDmStudio() {
     const tabBtn = $("dm-room-tabs").querySelector(`[data-dm-room="${dmSelectedRoom}"]`);
     if (tabBtn) tabBtn.textContent = `R${dmSelectedRoom + 1}: ${curRoom().title}`;
   });
-  $("sel-dm-backdrop").addEventListener("change", (e) => { curRoom().backdrop = e.target.value; });
-  $("sel-dm-weather").addEventListener("change", (e) => { curRoom().weather = e.target.value; });
-  $("sel-dm-hazard").addEventListener("change", (e) => { curRoom().startingHazard = e.target.value; });
-  $("inp-dm-enemy-name").addEventListener("input", (e) => { curRoom().enemyName = e.target.value || "Guardian"; });
+  $("sel-dm-backdrop").addEventListener("change", (e) => { curRoom().backdrop = e.target.value; dmPreviewStage.syncRoom(curRoom(), heroProfile); });
+  $("sel-dm-weather").addEventListener("change", (e) => { curRoom().weather = e.target.value; dmPreviewStage.syncRoom(curRoom(), heroProfile); });
+  $("sel-dm-hazard").addEventListener("change", (e) => { curRoom().startingHazard = e.target.value; dmPreviewStage.syncRoom(curRoom(), heroProfile); });
+  $("inp-dm-enemy-name").addEventListener("input", (e) => { curRoom().enemyName = e.target.value || "Guardian"; dmPreviewStage.syncRoom(curRoom(), heroProfile); });
   $("inp-dm-enemy-hp").addEventListener("change", (e) => {
     curRoom().enemyHp = Math.min(500, Math.max(80, Number(e.target.value) || 180));
     e.target.value = String(curRoom().enemyHp);
   });
-  $("sel-dm-enemy-weapon").addEventListener("change", (e) => { curRoom().enemyWeapon = e.target.value; });
+  $("sel-dm-enemy-weapon").addEventListener("change", (e) => { curRoom().enemyWeapon = e.target.value; dmPreviewStage.syncRoom(curRoom(), heroProfile); });
   $("sel-dm-move-preset").addEventListener("change", (e) => {
     const found = STARTER_RECIPES.find((r) => r.id === e.target.value);
-    if (found) curRoom().enemyMoveRecipe = structuredClone(found);
+    if (found) {
+      curRoom().enemyMoveRecipe = structuredClone(found);
+      dmPreviewStage.syncRoom(curRoom(), heroProfile);
+      dmPreviewStage.triggerGuardianPreview();
+    }
   });
   $("btn-dm-import-forge").addEventListener("click", () => {
     curRoom().enemyMoveRecipe = structuredClone(currentRecipe);
+    dmPreviewStage.syncRoom(curRoom(), heroProfile);
+    dmPreviewStage.triggerGuardianPreview();
     showToast(`Assigned forged spell "${currentRecipe.name}" to Room ${dmSelectedRoom + 1}!`);
   });
-  $("chk-dm-phase2").addEventListener("change", (e) => { curRoom().phase2Enabled = e.target.checked; });
+  $("btn-dm-preview-attack")?.addEventListener("click", () => dmPreviewStage.triggerGuardianPreview());
+  $("chk-dm-phase2").addEventListener("change", (e) => { curRoom().phase2Enabled = e.target.checked; dmPreviewStage.syncRoom(curRoom(), heroProfile); });
   $("inp-dm-enc-title").addEventListener("input", (e) => { curRoom().campfire.title = e.target.value || "Shrine"; });
   $("inp-dm-enc-story").addEventListener("input", (e) => { curRoom().campfire.story = e.target.value || ""; });
   $("sel-dm-enc-stat").addEventListener("change", (e) => { curRoom().campfire.stat = e.target.value; });
@@ -1623,6 +1747,10 @@ function initDmStudio() {
 function switchModeImmediate(mode) {
   if (!["title", "studio", "arena", "character", "codex", "dm"].includes(mode)) return;
   activeMode = mode;
+  document.body.dataset.mode = mode;
+  $("reward-modal")?.classList.add("hidden");
+  $("dnd-encounter-modal")?.classList.add("hidden");
+  $("booster-modal")?.classList.add("hidden");
   document.querySelectorAll(".tab-btn, .mob-tab-btn").forEach((b) => {
     const on = b.dataset.mode === mode;
     b.classList.toggle("active", on);
@@ -1859,6 +1987,7 @@ syncStudioControlsFromRecipe();
 rebuildStudioModule();
 setupMobileAndPwa();
 applySettingsToRuntime();
+document.body.dataset.mode = activeMode;
 checkUrlParamsAndHash();
 syncLevelMusic();
 runBootSequence();
@@ -1872,6 +2001,7 @@ window.__CHROMAFORGE__ = {
   getCurrentRecipe: () => currentRecipe,
   getGrimoire: () => grimoire,
   getDmCampaign: () => dmCampaign,
+  getDmPreviewStage: () => dmPreviewStage,
   getGauntlet: () => gauntlet,
   getChronicles: () => chronicles,
   getHeroProfile: () => heroProfile,
@@ -1951,6 +2081,11 @@ function frameLoop(now) {
     composite(codexFrame, codexRgba, codexBg);
     codexImg.data.set(codexRgba);
     codexCtx.putImageData(codexImg, 0, 0);
+  } else if (activeMode === "dm" && dmCtx && dmImg) {
+    dmPreviewStage.step(dt);
+    const rgba = dmPreviewStage.render();
+    dmImg.data.set(rgba);
+    dmCtx.putImageData(dmImg, 0, 0);
   }
 
   requestAnimationFrame(frameLoop);

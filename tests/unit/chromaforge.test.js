@@ -33,6 +33,8 @@ import { SpellCardPreviewManager, CARD_W, CARD_H, METAMAGIC_PREVIEW_FX } from ".
 import { TROPHY_CATALOG, createDefaultChronicles, recordChronicleEvent } from "../../src/game/trophy-codex.js";
 import { AudioBridge } from "../../src/engine/audio-bridge.js";
 import { MusicEngine } from "../../src/engine/music-engine.js";
+import { DmRoomPreviewStage } from "../../src/engine/dm-preview.js";
+import { createDefaultDmCampaign } from "../../src/game/dm-campaign.js";
 
 describe("ChromaForge Core Determinism & Recipe Compiler", () => {
   it("produces byte-identical Uint32Array color & light buffers for the same seed", () => {
@@ -562,5 +564,42 @@ describe("Phase 3A & 3B: Live Spell-Card Previews, Trophy Codex & CC0 Audio Pack
     const music = new MusicEngine();
     music.setTimbre("acoustic");
     expect(music.timbre).toBe("acoustic");
+  });
+});
+
+describe("Overhaul 1: Tactical Pacing, Pause, Run Telemetry & DM Room Preview", () => {
+  it("supports Tactical Turn slow-telegraph pacing, Pause freeze, damageDealt, and telegraph progress", () => {
+    const stage = new ArenaStage();
+    const enc = new CombatEncounter({
+      stage,
+      heroMoves: STARTER_RECIPES.slice(0, 4),
+      floorData: GAUNTLET_FLOORS[0],
+      combatPacing: "tactical",
+    });
+
+    expect(enc.combatPacing).toBe("tactical");
+    expect(enc.togglePaused()).toBe(true);
+    const frozenMana = enc.hero.mana;
+    enc.step(1 / 30);
+    expect(enc.hero.mana).toBe(frozenMana); // Paused freezes combat
+
+    expect(enc.togglePaused()).toBe(false);
+    enc.castHeroMove(3);
+    for (let i = 0; i < 60; i++) enc.step(1 / 30);
+    expect(enc.damageDealt).toBeGreaterThan(0);
+    expect(enc.turnsTaken).toBe(1);
+    expect(enc.getEnemyTelegraphProgress()).toBeGreaterThanOrEqual(0);
+    expect(enc.getEnemyTelegraphProgress()).toBeLessThanOrEqual(1);
+  });
+
+  it("renders non-empty Live DM Room Diorama previews and guardian signature attacks", () => {
+    const dm = createDefaultDmCampaign();
+    const preview = new DmRoomPreviewStage();
+    preview.syncRoom(dm.rooms[2], createHeroProfile("spellblade"));
+    preview.triggerGuardianPreview();
+    for (let i = 0; i < 12; i++) preview.step(1 / 30);
+    const rgba = preview.render();
+    expect(rgba.length).toBe(356 * 244 * 4);
+    expect(rgba.some((v, idx) => idx % 4 !== 3 && v > 0)).toBe(true);
   });
 });

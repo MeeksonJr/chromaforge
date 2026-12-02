@@ -197,6 +197,12 @@
           <input id="inp-move-name" data-testid="inp-move-name" type="text" maxlength="32" />
         </div>
 
+        <div class="quick-alchemy-row" role="group" aria-label="Quick Alchemy Presets">
+          <button id="btn-quick-fast" class="btn btn-mini" data-testid="btn-quick-fast">⚡ Fast Interrupt</button>
+          <button id="btn-quick-heavy" class="btn btn-mini" data-testid="btn-quick-heavy">☄ Heavy Finisher</button>
+          <button id="btn-quick-surprise" class="btn btn-mini btn-accent" data-testid="btn-quick-surprise">🎲 Randomize</button>
+        </div>
+
         <div class="field-row">
           <div class="field-group">
             <label for="sel-stance">3D IK Stance</label>
@@ -389,6 +395,8 @@
           <div class="arena-meta-actions">
             <span id="run-mode-badge" class="pill hidden" data-testid="run-mode-badge">DAILY</span>
             <span id="arena-floor-title" class="floor-title" data-testid="arena-floor-title">Floor 1</span>
+            <button id="btn-combat-pacing" class="btn btn-mini" data-testid="btn-combat-pacing" title="Toggle Real-Time vs Tactical Turn-Based slow telegraph">Mode: Real-Time</button>
+            <button id="btn-arena-pause" class="btn btn-mini" data-testid="btn-arena-pause" aria-pressed="false">Pause [P]</button>
             <button id="btn-daily-run" class="btn btn-mini btn-accent" data-testid="btn-daily-run">Daily Seed</button>
             <button id="btn-restart-run" class="btn btn-ghost" data-testid="btn-restart-run">New Run</button>
           </div>
@@ -412,6 +420,7 @@
           <div class="vs-timeline">
             <div class="vs-label">ACTION TIMELINE · D20</div>
             <div id="arena-timeline-status" class="timeline-status" aria-live="polite">Ready — Watch for Enemy Wind-Up to Interrupt!</div>
+            <div class="telegraph-track" aria-hidden="true"><div id="enemy-cast-bar" class="telegraph-fill" style="width:0%"></div></div>
             <div id="arena-dice-readout" class="dice-readout" data-testid="arena-dice-readout">d20 Ready</div>
             <div class="combo-hint">Combos: Wet+Volt · Frozen+Heavy · Burn+Poison</div>
           </div>
@@ -433,21 +442,30 @@
           <div class="canvas-frame arena-canvas-wrap">
             <canvas id="arena-canvas" data-testid="arena-canvas" width="356" height="244" role="img" aria-label="Shimmering Gauntlet live combat arena"></canvas>
           </div>
-          <div class="arena-side-log">
-            <h3>Combat Log</h3>
-            <div id="combat-log" class="combat-log" data-testid="combat-log" aria-live="polite"></div>
+          <div class="arena-tactical-rail">
+            <div class="tactics-bar" aria-label="Party Familiars and Floor Hazards">
+              <div class="tactics-group">
+                <button id="btn-summon-familiar" class="btn btn-mini btn-primary" data-testid="btn-summon-familiar">Summon Familiar (18 MP)</button>
+                <span id="familiar-badge" class="telemetry" data-testid="familiar-badge">Familiar: None</span>
+              </div>
+              <div class="tactics-group">
+                <button id="btn-deploy-hazard" class="btn btn-mini btn-ghost" data-testid="btn-deploy-hazard">Lay Floor Hazard (14 MP)</button>
+                <span id="hazard-badge" class="telemetry" data-testid="hazard-badge">Hazards: 0</span>
+              </div>
+            </div>
+            <div class="arena-side-log">
+              <h3>Combat Log</h3>
+              <div id="combat-log" class="combat-log" data-testid="combat-log" aria-live="polite"></div>
+            </div>
           </div>
         </div>
 
-        <div class="tactics-bar" aria-label="Party Familiars and Floor Hazards">
-          <div class="tactics-group">
-            <button id="btn-summon-familiar" class="btn btn-mini btn-primary" data-testid="btn-summon-familiar">Summon Familiar (18 MP)</button>
-            <span id="familiar-badge" class="telemetry" data-testid="familiar-badge">Familiar: None</span>
-          </div>
-          <div class="tactics-group">
-            <button id="btn-deploy-hazard" class="btn btn-mini btn-ghost" data-testid="btn-deploy-hazard">Lay Floor Hazard (14 MP)</button>
-            <span id="hazard-badge" class="telemetry" data-testid="hazard-badge">Hazards: 0</span>
-          </div>
+        <div class="arena-controls">
+          <div id="arena-move-cards" class="move-cards" data-testid="arena-move-cards" role="group" aria-label="Forged Grimoire moves"></div>
+          <button id="btn-hero-guard" class="btn btn-guard" data-testid="btn-hero-guard">
+            <strong>Aegis Guard [Space]</strong>
+            <small>-65% DMG · +28 Mana</small>
+          </button>
         </div>
 
         <div class="deck-bar" aria-label="Metamagic Spell Deck">
@@ -462,14 +480,6 @@
           <div id="metamagic-hand" class="metamagic-hand" data-testid="metamagic-hand" role="group" aria-label="Metamagic modifier hand"></div>
         </div>
 
-        <div class="arena-controls">
-          <div id="arena-move-cards" class="move-cards" data-testid="arena-move-cards" role="group" aria-label="Forged Grimoire moves"></div>
-          <button id="btn-hero-guard" class="btn btn-guard" data-testid="btn-hero-guard">
-            <strong>Aegis Guard [Space]</strong>
-            <small>-65% DMG · +28 Mana</small>
-          </button>
-        </div>
-
         <!-- Booster Pack Modal -->
         <div id="booster-modal" class="reward-modal hidden" data-testid="booster-modal" role="dialog" aria-modal="true" aria-labelledby="booster-title">
           <div class="reward-card">
@@ -481,12 +491,17 @@
           </div>
         </div>
 
-        <!-- Floor Cleared Rune Reward Modal -->
+        <!-- Floor Cleared / Defeat Summary Modal -->
         <div id="reward-modal" class="reward-modal hidden" data-testid="reward-modal" role="dialog" aria-modal="true" aria-labelledby="reward-title">
           <div class="reward-card">
             <h2 id="reward-title">Floor Cleared! Choose a Rune or Palette</h2>
             <p id="reward-desc">Unlocked runes &amp; palettes become available immediately in the Alchemical Move Forge.</p>
+            <div id="run-recap-grid" class="stats-grid hidden" data-testid="run-recap-grid"></div>
             <div id="reward-choices" class="reward-choices"></div>
+            <div id="defeat-actions" class="field-row hidden">
+              <button id="btn-defeat-forge" class="btn btn-ghost" data-testid="btn-defeat-forge">Tune Moves in Forge</button>
+              <button id="btn-defeat-hero" class="btn btn-ghost" data-testid="btn-defeat-hero">Upgrade Hero Sheet</button>
+            </div>
             <button id="btn-next-floor" class="btn btn-primary hidden" data-testid="btn-next-floor">Continue Journey →</button>
           </div>
         </div>
@@ -579,6 +594,11 @@
         <section class="panel dm-editor" aria-label="Selected Room Configuration">
           <div class="panel-header">
             <h2 id="dm-room-heading">Room 1 Editor</h2>
+            <button id="btn-dm-preview-attack" class="btn btn-mini btn-accent" data-testid="btn-dm-preview-attack">Preview Guardian Spell</button>
+          </div>
+
+          <div class="canvas-frame dm-canvas-wrap">
+            <canvas id="dm-preview-canvas" data-testid="dm-preview-canvas" width="356" height="244" role="img" aria-label="Live DM room pixel diorama preview"></canvas>
           </div>
 
           <div class="stage-card">
@@ -655,7 +675,7 @@
             </div>
             <div class="field-group">
               <label for="inp-dm-enc-story">Story Prompt</label>
-              <input id="inp-dm-enc-story" data-testid="inp-dm-enc-story" type="text" maxlength="220" />
+              <textarea id="inp-dm-enc-story" data-testid="inp-dm-enc-story" rows="2" maxlength="220"></textarea>
             </div>
             <div class="field-row">
               <div class="field-group">

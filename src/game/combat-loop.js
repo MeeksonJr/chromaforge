@@ -4,6 +4,7 @@
 
 import * as ROT from "rot-js";
 import { CombatantRig, FLOOR_Y } from "../engine/combatant.js";
+import { normalizeCosmetics } from "../engine/cosmetics.js";
 import { compileRecipe, normalizeRecipe } from "../engine/recipe.js";
 import { analyzeMoveBalance } from "../engine/balancer.js";
 import { getEffect } from "../engine/catalog.js";
@@ -11,6 +12,7 @@ import {
   createHeroProfile,
   computeDerivedStats,
   applyHeroStatsToBalance,
+  buildClassUltimateRecipe,
   rollD20,
 } from "./rpg-system.js";
 import { MetamagicDeck, applyMetamagicToRecipe } from "./deck-system.js";
@@ -91,8 +93,10 @@ export class CombatEncounter {
     this.heroProfile = heroProfile ?? createHeroProfile("spellblade");
     this.derived = computeDerivedStats(this.heroProfile);
     this.metamagicDeck = metamagicDeck ?? new MetamagicDeck();
-    this.advantageNext = !!advantageNext;
+    this.advantageNext = !!advantageNext || !!this.derived.startAdvantage;
     this.lastRoll = null;
+    this.overdrive = Math.max(0, Math.min(100, this.derived.startOverdrive ?? 0));
+    this.overdriveUsed = 0;
 
     this.heroMoves = heroMoves.map((m) => normalizeRecipe(m));
     const firstWeapon = this.heroProfile.weapon ?? this.heroMoves[0]?.weapon ?? "sword";
@@ -104,6 +108,8 @@ export class CombatEncounter {
       tint: this.heroProfile.tint ?? "#4ce8d8",
       weapon: firstWeapon,
       twoHanded: this.heroProfile.twoHanded ?? false,
+      cosmetics: normalizeCosmetics(this.heroProfile.cosmetics, this.heroProfile.classId),
+      overdriveReady: this.overdrive >= 100,
       maxHp: this.derived.maxHp,
       maxMana: this.derived.maxMana,
     });
@@ -115,9 +121,10 @@ export class CombatEncounter {
       ? {
           name: ghostDuel.heroName || "Ghost Duelist",
           maxHp: 260,
-          tint: "#f53cd1",
+          tint: ghostDuel.heroMeta?.tint ?? "#f53cd1",
           weapon: ghostDuel.moves[0]?.weapon ?? "scythe",
           twoHanded: ghostDuel.moves[0]?.twoHanded ?? true,
+          cosmetics: ghostDuel.heroMeta?.cosmetics ?? { headgear: "warlock_horns", backgear: "tattered_cloak", aura: "void" },
           critters: [],
           moves: ghostDuel.moves,
         }
@@ -132,6 +139,7 @@ export class CombatEncounter {
       tint: enemyCfg.tint,
       weapon: enemyCfg.weapon,
       twoHanded: enemyCfg.twoHanded,
+      cosmetics: enemyCfg.cosmetics ?? null,
       maxHp: enemyCfg.maxHp,
       maxMana: 100,
     });
@@ -196,11 +204,23 @@ export class CombatEncounter {
     return Math.max(0, Math.min(1, 1 - this.enemyAction.t / startT));
   }
 
+  addOverdrive(amount) {
+    if (this.outcome || amount <= 0) return this.overdrive;
+    const prevReady = this.overdrive >= 100;
+    this.overdrive = Math.min(100, this.overdrive + amount * (this.derived.overdriveRate ?? 1));
+    this.hero.overdriveReady = this.overdrive >= 100;
+    if (!prevReady && this.hero.overdriveReady) {
+      this.stage.addPopup("OVERDRIVE READY!", this.hero.currentX(), FLOOR_Y - 56, "#ffd23c");
+      this.log("Chroma Overdrive charged to 100%! Unleash your Class Ultimate [R]!");
+    }
+    return this.overdrive;
+  }
+
   triggerHeroGuard() {
     if (!this.canHeroAct()) return false;
     this.turnsTaken++;
     this.paused = false;
-    this.heroGuardT = 1.1;
+    this.heroGuardT = 1.1 + (this.derived.guardDurBonus ?? 0);
     this.hero.mana = Math.min(this.hero.maxMana, this.hero.mana + 28);
     if (this.derived.guardHeal > 0) {
       this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + this.derived.guardHeal);
@@ -249,21 +269,29 @@ export class CombatEncounter {
     return HAZARD_CATALOG[id] ?? HAZARD_CATALOG.toxic_puddle;
   }
 
+  getPreferredFamiliarCost(familiarId = null) {
+    const fid = familiarId ?? this.getPreferredFamiliarId();
+    const cfg = FAMILIAR_CATALOG[fid] ?? FAMILIAR_CATALOG.wisp;
+    return Math.max(6, cfg.mpCost - (this.derived.familiarCostReduction ?? 0));
+  }
+
   summonFamiliar(familiarId = null) {
     if (!this.canHeroAct()) return { ok: false, reason: "busy" };
     const fid = familiarId ?? this.getPreferredFamiliarId();
     const cfg = FAMILIAR_CATALOG[fid] ?? FAMILIAR_CATALOG.wisp;
-    if (this.hero.mana < cfg.mpCost) {
+    const cost = this.getPreferredFamiliarCost(fid);
+    if (this.hero.mana < cost) {
       this.stage.addPopup("LOW MANA", this.hero.currentX(), FLOOR_Y - 46, "#ff5a50");
       return { ok: false, reason: "mana" };
     }
-    this.hero.mana -= cfg.mpCost;
+    this.hero.mana -= cost;
     if (this.allies.length >= 2) this.allies.shift();
     const fam = new FamiliarCompanion({
       id: cfg.id,
       x: 108 + this.allies.length * 18,
       chaScore: this.heroProfile.stats?.cha ?? 10,
       seed: 71 + this.allies.length * 7,
+      dmgMult: this.derived.familiarDmgMult ?? 1,
     });
     this.allies.push(fam);
     this.stage.setAllies(this.allies);
@@ -272,7 +300,7 @@ export class CombatEncounter {
     if (sumFx) this.stage.spawnEffect(sumFx, { x: fam.x, y: FLOOR_Y, seed: 13 });
     this.audio?.playFoley("card_play");
     this.stage.addPopup(`SUMMON ${cfg.name.toUpperCase()}!`, fam.x, FLOOR_Y - 48, cfg.color);
-    this.log(`Summoned ${cfg.name} (${fam.damage} DMG/tick, CHA-scaled)!`);
+    this.log(`Summoned ${cfg.name} (${fam.damage} DMG/tick, ${cost} MP)!`);
     this.onEvent?.("familiar_summon", { id: fam.id });
     return { ok: true, familiar: fam };
   }
@@ -328,7 +356,37 @@ export class CombatEncounter {
     return { ok: true, action: this.heroAction };
   }
 
-  _beginAction(attacker, defender, recipe, bal, metamagic = null) {
+  castOverdrive() {
+    if (!this.canHeroAct()) return { ok: false, reason: "busy" };
+    if (this.overdrive < 100) return { ok: false, reason: "not_ready" };
+
+    this.overdrive = 0;
+    this.hero.overdriveReady = false;
+    this.overdriveUsed++;
+    this.turnsTaken++;
+    this.paused = false;
+
+    const classId = this.heroProfile.classId ?? "spellblade";
+    const ultRecipe = buildClassUltimateRecipe(classId, this.heroProfile);
+    const ultBal = applyHeroStatsToBalance(analyzeMoveBalance(ultRecipe), this.heroProfile, ultRecipe);
+    ultBal.baseDamage = Math.round(ultBal.baseDamage * 1.85);
+    ultBal.manaCost = 0;
+
+    const burstFx = getEffect("arcane/mana-burst");
+    if (burstFx) this.stage.spawnEffect(burstFx, { x: this.hero.currentX(), y: FLOOR_Y, seed: 47 });
+    this.audio?.playFoley("nat20_fanfare");
+    this.stage.addPopup(`CHROMA OVERDRIVE!`, this.hero.currentX(), FLOOR_Y - 58, "#ffd23c");
+
+    this.heroAction = this._beginAction(this.hero, this.enemy, ultRecipe, ultBal, null, {
+      isOverdrive: true,
+      classId,
+    });
+    this.onEvent?.("overdrive", { classId, name: ultRecipe.name });
+    this.log(`CHROMA OVERDRIVE! Unleashed [${ultRecipe.name}]!`);
+    return { ok: true, recipe: ultRecipe, action: this.heroAction };
+  }
+
+  _beginAction(attacker, defender, recipe, bal, metamagic = null, extra = {}) {
     const distance = Math.abs(defender.baseX - attacker.baseX);
     const compiled = compileRecipe(recipe, { targetX: distance });
     const startT = compiled.act.poses[0][0]; // negative windup time
@@ -342,6 +400,8 @@ export class CombatEncounter {
       bal,
       compiled,
       metamagic,
+      isOverdrive: !!extra.isOverdrive,
+      classId: extra.classId ?? null,
       t: startT,
       fxStarted: false,
       releaseAudioDone: false,
@@ -397,7 +457,14 @@ export class CombatEncounter {
 
   _resolveHit(action) {
     const { attacker, defender, recipe, bal, metamagic } = action;
+    const isOverdrive = !!action.isOverdrive;
     let dmg = bal.baseDamage;
+    if (attacker === this.hero && this.hero.hp <= this.hero.maxHp * 0.65 && (this.derived.lowHpDamageBonus ?? 0) > 0) {
+      dmg = Math.round(dmg * (1 + this.derived.lowHpDamageBonus));
+    }
+    if (attacker === this.hero && defender === this.enemy && this.bossPhase >= 2 && (this.derived.interruptBonus ?? 0) > 0) {
+      dmg = Math.round(dmg * (1 + this.derived.interruptBonus));
+    }
     if (metamagic) {
       dmg = Math.round(dmg * metamagic.bonusDamageMult + metamagic.flatBonusDamage);
       if (metamagic.bonusFxId) {
@@ -416,8 +483,18 @@ export class CombatEncounter {
     if (attacker === this.hero) {
       const isMelee = recipe.delivery.trajectory === "melee_local" || (recipe.weapon && recipe.weapon !== "none" && recipe.weapon !== "bow");
       const mod = isMelee ? this.derived.meleeBonus : this.derived.spellBonus;
-      const roll = rollD20({ modifier: mod, dc: 10, advantage: this.advantageNext });
-      this.advantageNext = false;
+      const roll = rollD20({ modifier: mod, dc: 10, advantage: this.advantageNext || isOverdrive });
+      if (isOverdrive && action.classId === "astral_monk") {
+        roll.raw = 20;
+        roll.total = 20 + mod;
+        roll.isNat20 = true;
+        roll.isNat1 = false;
+      } else if (isOverdrive && roll.raw < 12) {
+        roll.raw = 12;
+        roll.total = 12 + mod;
+        roll.isNat1 = false;
+      }
+      if (!isOverdrive) this.advantageNext = false;
       this.lastRoll = roll;
 
       const isNat20 = roll.isNat20 || roll.raw >= this.derived.critMin;
@@ -433,14 +510,19 @@ export class CombatEncounter {
       });
 
       if (isNat20) {
-        dmg = Math.round(dmg * 1.6);
+        dmg = Math.round(dmg * (1.6 + (this.derived.critDamageBonus ?? 0)));
         popupColor = "#ffe27a";
         const sunFx = getEffect("holy/sunburst");
         if (sunFx) this.stage.spawnEffect(sunFx, { x: defender.currentX(), y: FLOOR_Y - 12, seed: 23 });
         if (this.derived.chillOnCrit) chilledByPassive = true;
+        if ((this.derived.healOnCritOrInterrupt ?? 0) > 0) {
+          this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + this.derived.healOnCritOrInterrupt);
+          this.stage.addPopup(`+${this.derived.healOnCritOrInterrupt}HP`, this.hero.currentX(), FLOOR_Y - 46, "#7ee88a");
+        }
+        if (!isOverdrive) this.addOverdrive(12);
         this.audio?.playFoley("nat20_fanfare");
         this.onEvent?.("nat20", { raw: roll.raw });
-        this.log(`CRITICAL d20 (${roll.raw} + ${mod} = ${roll.total})! 1.6x damage!`);
+        this.log(`CRITICAL d20 (${roll.raw} + ${mod} = ${roll.total})!`);
       } else if (roll.isNat1) {
         dmg = Math.max(8, Math.round(dmg * 0.55));
         popupColor = "#ff5a50";
@@ -456,11 +538,12 @@ export class CombatEncounter {
     // Check Wind-Up Interrupt!
     if (defender.state === "windup") {
       interrupted = true;
-      dmg = Math.round(dmg * 1.5);
+      const intMult = 1.5 + (attacker === this.hero ? (this.derived.interruptBonus ?? 0) : 0);
+      dmg = Math.round(dmg * intMult);
       popupColor = "#ff8fe6";
       defender.clearPoseTrack();
       defender.state = "stunned";
-      defender.stateTime = 1.0;
+      defender.stateTime = 1.0 + (attacker === this.hero ? (this.derived.interruptStunBonus ?? 0) : 0);
       if (defender === this.enemy) this.enemyAction = null;
       else this.heroAction = null;
 
@@ -470,9 +553,18 @@ export class CombatEncounter {
       this.audio?.playFoley("interrupt_crit");
       if (attacker === this.hero) {
         this.interruptsLanded++;
+        if ((this.derived.interruptManaRefund ?? 0) > 0) {
+          this.hero.mana = Math.min(this.hero.maxMana, this.hero.mana + this.derived.interruptManaRefund);
+          this.stage.addPopup(`+${this.derived.interruptManaRefund}MP`, this.hero.currentX(), FLOOR_Y - 46, "#7ce8ff");
+        }
+        if ((this.derived.healOnCritOrInterrupt ?? 0) > 0 && !isCrit) {
+          this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + this.derived.healOnCritOrInterrupt);
+          this.stage.addPopup(`+${this.derived.healOnCritOrInterrupt}HP`, this.hero.currentX(), FLOOR_Y - 46, "#7ee88a");
+        }
+        if (!isOverdrive) this.addOverdrive(18);
         this.onEvent?.("interrupt", { target: defender.name });
       }
-      this.log(`COUNTER-INTERRUPT! Cancelled ${defender.name}'s cast for 1.5x damage!`);
+      this.log(`COUNTER-INTERRUPT! Cancelled ${defender.name}'s cast for ${intMult.toFixed(2)}x damage!`);
     }
 
     // Check Elemental Combo Synergy!
@@ -485,36 +577,67 @@ export class CombatEncounter {
       if (bonusMod) {
         this.stage.spawnEffect(bonusMod, { x: defender.currentX(), y: FLOOR_Y, flip: attacker.flip, seed: 19 });
       }
+      if (attacker === this.hero && !isOverdrive) this.addOverdrive(14);
       this.stage.addPopup(combo.comboName, defender.currentX(), FLOOR_Y - 68, combo.color);
       this.log(`ELEMENTAL COMBO: ${combo.comboName} (${mult.toFixed(2)}x damage)!`);
     }
 
-    // Guard mitigation
+    // Guard mitigation & Mirrorplate Cloak reflection
+    let reflectedDmg = 0;
     if (defender === this.hero && this.heroGuardT > 0) {
       dmg = Math.max(4, Math.round(dmg * 0.35));
       const blkFx = getEffect("impacts/shield-block");
       if (blkFx) this.stage.spawnEffect(blkFx, { x: defender.currentX(), y: FLOOR_Y - 18, seed: 5 });
       this.audio?.playFoley("shield_block");
       this.stage.addPopup(`BLOCKED -${dmg}`, defender.currentX(), FLOOR_Y - 46, "#7cc8ff");
+      this.addOverdrive(20);
+      if ((this.derived.guardReflect ?? 0) > 0 && attacker === this.enemy) {
+        reflectedDmg = this.derived.guardReflect;
+        this.enemy.hp = Math.max(0, this.enemy.hp - reflectedDmg);
+        this.damageDealt += reflectedDmg;
+        this.stage.addPopup(`REFLECT -${reflectedDmg}`, this.enemy.currentX(), FLOOR_Y - 52, "#7ce8ff");
+        this.log(`Mirrorplate Cloak reflected ${reflectedDmg} DMG back at ${this.enemy.name}!`);
+      }
     } else {
       this.stage.addPopup(`-${dmg}`, defender.currentX(), FLOOR_Y - 44, popupColor);
+      if (defender === this.hero && dmg > 0) {
+        this.addOverdrive(12);
+      }
     }
+
+    const pushAmount =
+      recipe.hit.push +
+      (attacker === this.hero
+        ? (this.derived.pushBonus ?? 0) + (recipe.dashDist >= 20 ? (this.derived.dashPushBonus ?? 0) : 0)
+        : 0);
 
     defender.hp = Math.max(0, defender.hp - dmg);
     defender.applyHit({
-      push: recipe.hit.push,
+      push: pushAmount,
       flash: 0.08,
       skin: chilledByPassive ? "ice" : recipe.hit.skin,
       skinDur: 3.5,
-      shiver: interrupted || isCrit ? 0.35 : 0.16,
+      shiver: interrupted || isCrit || isOverdrive ? 0.35 : 0.16,
       statusFxId: chilledByPassive ? "status/frozen" : recipe.hit.statusFxId,
     });
 
-    // Void Warlock Soul Siphon & Vampiric Siphon metamagic lifesteal
+    // Void Warlock Soul Siphon, Blood Alchemist & Vampiric Siphon metamagic lifesteal
     const totalLifesteal = this.derived.lifesteal + (metamagic?.lifestealBonus ?? 0);
     if (attacker === this.hero && totalLifesteal > 0 && dmg > 0) {
       const siphon = Math.max(2, Math.round(dmg * totalLifesteal));
       this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + siphon);
+    }
+
+    // Class Overdrive Ultimate signature riders & Astral Monk hit MP restore
+    if (attacker === this.hero) {
+      if ((this.derived.hitManaRestore ?? 0) > 0) {
+        this.hero.mana = Math.min(this.hero.maxMana, this.hero.mana + this.derived.hitManaRestore);
+      }
+      if (!isOverdrive) {
+        this.addOverdrive(20);
+      } else {
+        this._applyOverdriveClassRider(action.classId, dmg);
+      }
     }
 
     this.stage.triggerHitStop(
@@ -533,11 +656,54 @@ export class CombatEncounter {
     }
 
     // 2-Phase Boss Transformation check at <= 50% HP
-    if (defender === this.enemy) {
+    if (defender === this.enemy || reflectedDmg > 0) {
       this._maybeTriggerPhase2();
     }
 
     this._checkOutcome();
+  }
+
+  _applyOverdriveClassRider(classId, dmg) {
+    if (classId === "spellblade" || classId === "volt_artificer") {
+      const mp = classId === "volt_artificer" ? 35 : 25;
+      this.hero.mana = Math.min(this.hero.maxMana, this.hero.mana + mp);
+      this.enemy.setStatus("status/electrified", 3.5);
+      this.stage.addPopup(`+${mp}MP`, this.hero.currentX(), FLOOR_Y - 48, "#7cc8ff");
+    } else if (classId === "frost_reaper") {
+      this.enemy.setStatus("status/frozen", 4.0);
+      this.enemy.clearPoseTrack();
+      this.enemy.state = "stunned";
+      this.enemy.stateTime = Math.max(this.enemy.stateTime, 1.4);
+      this.enemyAction = null;
+    } else if (classId === "void_warlock") {
+      const drain = Math.max(10, Math.round(dmg * 0.35));
+      this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + drain);
+      this.stage.addPopup(`+${drain}HP`, this.hero.currentX(), FLOOR_Y - 48, "#d580ff");
+    } else if (classId === "sun_paladin") {
+      this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + 45);
+      this.heroGuardT = Math.max(this.heroGuardT, 1.4);
+      this.stage.addPopup("+45HP + GUARD", this.hero.currentX(), FLOOR_Y - 48, "#ffe27a");
+    } else if (classId === "chronomancer") {
+      this.enemy.clearPoseTrack();
+      this.enemy.state = "stunned";
+      this.enemy.stateTime = Math.max(this.enemy.stateTime, 1.8);
+      this.enemyAction = null;
+      this.advantageNext = true;
+      this.stage.addPopup("TIME STOP + ADV!", this.enemy.currentX(), FLOOR_Y - 56, "#7ce8ff");
+    } else if (classId === "blood_alchemist") {
+      this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + 40);
+      this.enemy.setStatus("status/bleeding", 4.0);
+      this.stage.addPopup("+40HP", this.hero.currentX(), FLOOR_Y - 48, "#ff5a50");
+    } else if (classId === "blight_druid") {
+      this._spawnFloorHazard("toxic_puddle", this.enemy.baseX, "hero");
+      this.hero.hp = Math.min(this.hero.maxHp, this.hero.hp + 25);
+      this.stage.addPopup("+25HP + MIRE", this.hero.currentX(), FLOOR_Y - 48, "#7ee88a");
+    } else if (classId === "astral_monk") {
+      this.hero.mana = Math.min(this.hero.maxMana, this.hero.mana + 30);
+      this.stage.addPopup("+30MP", this.hero.currentX(), FLOOR_Y - 48, "#f53cd1");
+    } else if (classId === "cinder_dragoon") {
+      this._spawnFloorHazard("fire_ring", this.enemy.baseX, "hero");
+    }
   }
 
   _maybeTriggerPhase2() {
@@ -550,6 +716,7 @@ export class CombatEncounter {
 
     if (p2.name) this.enemy.name = p2.name;
     if (p2.tint) this.enemy.setTint(p2.tint);
+    if (p2.cosmetics) this.enemy.setCosmetics(p2.cosmetics);
     if (p2.weapon) this.enemy.weapon = p2.weapon;
     if (p2.twoHanded !== undefined) this.enemy.twoHanded = !!p2.twoHanded;
 
@@ -626,7 +793,7 @@ export class CombatEncounter {
 
     // Passive mana regen
     if (!this.outcome) {
-      this.hero.mana = Math.min(this.hero.maxMana, this.hero.mana + 9.5 * dt);
+      this.hero.mana = Math.min(this.hero.maxMana, this.hero.mana + (9.5 + (this.derived.manaRegenBonus ?? 0)) * dt);
     }
 
     // Step allied critters/* Familiars
@@ -676,9 +843,12 @@ export class CombatEncounter {
         const res = haz.step(dt);
 
         if (haz.owner === "hero" && !this.outcome && this.enemy.hp > 0) {
+          const hMult = this.derived.hazardDamageMult ?? 1;
           if (haz.checkKnockbackSlam(this.enemy)) {
-            this.enemy.hp = Math.max(0, this.enemy.hp - haz.slamDamage);
-            this.damageDealt += haz.slamDamage;
+            const slamDmg = Math.round(haz.slamDamage * hMult);
+            this.enemy.hp = Math.max(0, this.enemy.hp - slamDmg);
+            this.damageDealt += slamDmg;
+            this.addOverdrive(14);
             this.enemy.applyHit({
               push: 0.6,
               flash: 0.08,
@@ -691,16 +861,17 @@ export class CombatEncounter {
             if (sparkMod) this.stage.spawnEffect(sparkMod, { x: this.enemy.currentX(), y: FLOOR_Y - 12, seed: 53 });
             this.audio?.playFoley("heavy_impact");
             this.stage.triggerHitStop(0.11, 0.2, 3);
-            this.stage.addPopup(`HAZARD SLAM! -${haz.slamDamage}`, this.enemy.currentX(), FLOOR_Y - 62, haz.color);
-            this.log(`HAZARD SLAM! Knocked ${this.enemy.name} into ${haz.name} for +${haz.slamDamage} DMG!`);
-            this.onEvent?.("hazard_slam", { dmg: haz.slamDamage });
+            this.stage.addPopup(`HAZARD SLAM! -${slamDmg}`, this.enemy.currentX(), FLOOR_Y - 62, haz.color);
+            this.log(`HAZARD SLAM! Knocked ${this.enemy.name} into ${haz.name} for +${slamDmg} DMG!`);
+            this.onEvent?.("hazard_slam", { dmg: slamDmg });
             this._maybeTriggerPhase2();
             if (this._checkOutcome()) break;
           } else if (res.tickReady && haz.overlaps(this.enemy)) {
-            this.enemy.hp = Math.max(0, this.enemy.hp - haz.tickDamage);
-            this.damageDealt += haz.tickDamage;
+            const tickDmg = Math.round(haz.tickDamage * hMult);
+            this.enemy.hp = Math.max(0, this.enemy.hp - tickDmg);
+            this.damageDealt += tickDmg;
             if (haz.statusFxId) this.enemy.setStatus(haz.statusFxId, 3.0);
-            this.stage.addPopup(`-${haz.tickDamage}`, this.enemy.currentX(), FLOOR_Y - 36, haz.color);
+            this.stage.addPopup(`-${tickDmg}`, this.enemy.currentX(), FLOOR_Y - 36, haz.color);
             this._maybeTriggerPhase2();
             if (this._checkOutcome()) break;
           }

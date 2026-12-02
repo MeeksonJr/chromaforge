@@ -67,6 +67,22 @@ export const TROPHY_CATALOG = [
     fxId: "spawn/spawn-portal",
     check: (s) => s.campaignsAuthored >= 1,
   },
+  {
+    id: "overdrive_unleashed",
+    name: "Chroma Overdrive",
+    desc: "Charge Overdrive to 100% and unleash a Class Ultimate finisher.",
+    icon: "💥",
+    fxId: "holy/sunburst",
+    check: (s) => (s.overdrivesCast ?? 0) >= 1,
+  },
+  {
+    id: "relic_collector",
+    name: "Relic Curate",
+    desc: "Unlock 5 or more Mythic Relics across Campaign or Forge drops.",
+    icon: "🏺",
+    fxId: "pickups/coin-spin",
+    check: (s) => (s.relicsUnlocked ?? 3) >= 5,
+  },
 ];
 
 export function createDefaultChronicles() {
@@ -79,6 +95,8 @@ export function createDefaultChronicles() {
     familiarsSummoned: 0,
     bossesDefeated: 0,
     campaignsAuthored: 0,
+    overdrivesCast: 0,
+    relicsUnlocked: 3,
     dailyClears: [],
     unlockedTrophies: [],
   };
@@ -131,6 +149,11 @@ export function recordChronicleEvent(state, eventName, payload = {}) {
     next.bossesDefeated++;
   } else if (eventName === "dm_campaign") {
     next.campaignsAuthored++;
+  } else if (eventName === "overdrive") {
+    next.overdrivesCast = (next.overdrivesCast ?? 0) + 1;
+  } else if (eventName === "relic_unlock") {
+    const cnt = Number(payload?.count ?? (next.relicsUnlocked ?? 3) + 1);
+    if (cnt > (next.relicsUnlocked ?? 3)) next.relicsUnlocked = cnt;
   } else if (eventName === "daily_win") {
     const label = payload?.label || "daily";
     if (!next.dailyClears.includes(label)) next.dailyClears.push(label);

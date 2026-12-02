@@ -18,13 +18,17 @@ import { TransitionController } from "../../src/engine/transitions.js";
 import { TitleStage, CharacterPreviewStage } from "../../src/engine/title-stage.js";
 import {
   HERO_CLASSES,
+  HERO_CLASS_LIST,
   createHeroProfile,
   computeDerivedStats,
   applyHeroStatsToBalance,
+  buildClassUltimateRecipe,
   rollD20,
   DND_ENCOUNTERS,
   resolveEncounterChoice,
 } from "../../src/game/rpg-system.js";
+import { HEADGEAR_LIST, BACKGEAR_LIST, AURA_LIST } from "../../src/engine/cosmetics.js";
+import { RELIC_CATALOG, RELIC_LIST, computeRelicBonuses } from "../../src/game/relics.js";
 import { TRANSITION_STYLES } from "../../src/share/settings.js";
 import { GAUNTLET_FLOORS, GauntletRun, getDailySeed, buildDailyFloors } from "../../src/game/gauntlet.js";
 import { FamiliarCompanion, FloorHazard } from "../../src/game/party-hazards.js";
@@ -34,7 +38,6 @@ import { TROPHY_CATALOG, createDefaultChronicles, recordChronicleEvent } from ".
 import { AudioBridge } from "../../src/engine/audio-bridge.js";
 import { MusicEngine } from "../../src/engine/music-engine.js";
 import { DmRoomPreviewStage } from "../../src/engine/dm-preview.js";
-import { createDefaultDmCampaign } from "../../src/game/dm-campaign.js";
 
 describe("ChromaForge Core Determinism & Recipe Compiler", () => {
   it("produces byte-identical Uint32Array color & light buffers for the same seed", () => {
@@ -257,8 +260,8 @@ describe("Weather Horizon Anchoring & Edge-to-Edge Scaling", () => {
 });
 
 describe("ChromaForge 2.0: D&D RPG System, d20 Engine & PixelFX Transitions", () => {
-  it("computes derived stats across all 5 Hero Classes and scales move balance", () => {
-    expect(Object.keys(HERO_CLASSES)).toHaveLength(5);
+  it("computes derived stats across all 10 Hero Classes and scales move balance", () => {
+    expect(Object.keys(HERO_CLASSES)).toHaveLength(10);
     const artificer = createHeroProfile("volt_artificer");
     const paladin = createHeroProfile("sun_paladin");
 
@@ -517,9 +520,9 @@ describe("Phase 3A & 3B: Live Spell-Card Previews, Trophy Codex & CC0 Audio Pack
     expect(mgr.stepAndRender(0.1, { reducedMotion: true })).toBe(false);
   });
 
-  it("tracks Chronicles combat records and unlocks all 8 Trophy Codex badges without duplicates", () => {
+  it("tracks Chronicles combat records and unlocks all 10 Trophy Codex badges without duplicates", () => {
     let chron = createDefaultChronicles();
-    expect(TROPHY_CATALOG).toHaveLength(8);
+    expect(TROPHY_CATALOG).toHaveLength(10);
 
     const r1 = recordChronicleEvent(chron, "victory", { bossPhase: 2 });
     expect(r1.newlyUnlocked.map((t) => t.id)).toEqual(expect.arrayContaining(["first_blood", "void_vanquisher"]));
@@ -534,9 +537,11 @@ describe("Phase 3A & 3B: Live Spell-Card Previews, Trophy Codex & CC0 Audio Pack
     recordChronicleEvent(chron, "familiar_summon");
     recordChronicleEvent(chron, "daily_win", { label: "2026-11-30" });
     recordChronicleEvent(chron, "dm_campaign");
+    recordChronicleEvent(chron, "overdrive");
+    recordChronicleEvent(chron, "relic_unlock", { count: 5 });
     recordChronicleEvent(chron, "hit_damage", { dmg: 142 });
 
-    expect(chron.unlockedTrophies).toHaveLength(8);
+    expect(chron.unlockedTrophies).toHaveLength(10);
     expect(chron.highestHit).toBe(142);
   });
 
@@ -601,5 +606,84 @@ describe("Overhaul 1: Tactical Pacing, Pause, Run Telemetry & DM Room Preview", 
     const rgba = preview.render();
     expect(rgba.length).toBe(356 * 244 * 4);
     expect(rgba.some((v, idx) => idx % 4 !== 3 && v > 0)).toBe(true);
+  });
+});
+
+describe("Overhaul 2: Procedural Rig Cosmetics, 10 Classes, 3-Slot Relics & Chroma Overdrive", () => {
+  it("compiles all 10 Class Ultimate recipes within IK bone limits and renders all cosmetic attachments", () => {
+    expect(HERO_CLASS_LIST).toHaveLength(10);
+    expect(HEADGEAR_LIST).toHaveLength(11);
+    expect(BACKGEAR_LIST).toHaveLength(6);
+    expect(AURA_LIST).toHaveLength(6);
+
+    for (const cls of HERO_CLASS_LIST) {
+      const ult = buildClassUltimateRecipe(cls.id);
+      const compiled = compileRecipe(ult);
+      expect(compiled.act.poses.length).toBeGreaterThan(2);
+      expect(validatePoseTrack(compiled.act.poses), `IK issues in ultimate ${cls.id}`).toEqual([]);
+
+      const ped = new CharacterPreviewStage(createHeroProfile(cls.id));
+      ped.step(1 / 30);
+      const rgba = ped.render();
+      expect(rgba.some((v, idx) => idx % 4 !== 3 && v > 0), `rendered pixels for ${cls.id}`).toBe(true);
+    }
+
+    // Distinct silhouette pixels test: helmet + wings add extra opaque pixels compared to bare none/none/none
+    const bare = new CharacterPreviewStage(
+      createHeroProfile("spellblade", { cosmetics: { headgear: "none", backgear: "none", aura: "none" } })
+    );
+    const decked = new CharacterPreviewStage(
+      createHeroProfile("spellblade", { cosmetics: { headgear: "dragon_crest", backgear: "wings", aura: "flame" } })
+    );
+    const barePx = bare.frame.color.filter((v) => v !== 0).length;
+    bare.render();
+    const bareCount = bare.frame.color.filter((v) => v !== 0).length;
+    decked.render();
+    const deckedCount = decked.frame.color.filter((v) => v !== 0).length;
+    void barePx;
+    expect(deckedCount).toBeGreaterThan(bareCount);
+  });
+
+  it("computes 3-slot Relic bonuses, triggers Guard Reflect & casts 0-MP Class Overdrive", () => {
+    expect(RELIC_LIST).toHaveLength(12);
+    const profile = createHeroProfile("chronomancer", {
+      unlockedRelics: Object.keys(RELIC_CATALOG),
+      relics: {
+        sigil: "executioner_crest",
+        cloak: "voidstep_drape",
+        talisman: "overdrive_core",
+      },
+    });
+    const rel = computeRelicBonuses(profile.relics);
+    expect(rel.startAdvantage).toBe(true);
+    expect(rel.startOverdrive).toBe(35);
+    expect(rel.interruptBonus).toBe(0.25);
+
+    const enc = new CombatEncounter({
+      stage: new ArenaStage(),
+      heroMoves: STARTER_RECIPES.slice(0, 4),
+      floorData: GAUNTLET_FLOORS[0],
+      heroProfile: profile,
+    });
+    expect(enc.overdrive).toBe(35);
+    expect(enc.advantageNext).toBe(true);
+    expect(enc.castOverdrive()).toEqual({ ok: false, reason: "not_ready" });
+
+    enc.addOverdrive(60); // Scaled by 1.25x from overdrive_core => >= 100
+    expect(enc.overdrive).toBe(100);
+    expect(enc.hero.overdriveReady).toBe(true);
+
+    const startEnemyHp = enc.enemy.hp;
+    const odCast = enc.castOverdrive();
+    expect(odCast.ok).toBe(true);
+    expect(enc.overdrive).toBe(0);
+    expect(enc.overdriveUsed).toBe(1);
+    for (let i = 0; i < 90; i++) enc.step(1 / 30);
+    expect(enc.enemy.hp).toBeLessThan(startEnemyHp);
+
+    // Gauntlet floor rewards offer a Mythic Relic when locked relics remain
+    const run = new GauntletRun(303);
+    const rewards = run.rollRewards(createHeroProfile("spellblade").unlockedRelics);
+    expect(rewards.some((rw) => rw.kind === "relic")).toBe(true);
   });
 });

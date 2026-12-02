@@ -136,10 +136,15 @@ export const CLASS_DEFAULT_FAMILIAR = {
   volt_artificer: "slime",
   void_warlock: "flying_skull",
   sun_paladin: "wisp",
+  chronomancer: "wisp",
+  blood_alchemist: "bat",
+  blight_druid: "slime",
+  astral_monk: "wisp",
+  cinder_dragoon: "flying_skull",
 };
 
 export class FamiliarCompanion {
-  constructor({ id = "wisp", x = 112, chaScore = 10, duration = 18.0, seed = 71 } = {}) {
+  constructor({ id = "wisp", x = 112, chaScore = 10, duration = 18.0, seed = 71, dmgMult = 1 } = {}) {
     const cfg = FAMILIAR_CATALOG[id] ?? FAMILIAR_CATALOG.wisp;
     const chaMod = Math.floor((chaScore - 10) / 2);
 
@@ -155,7 +160,7 @@ export class FamiliarCompanion {
     this.cooldown = Math.min(0.9, cfg.interval * 0.4);
     this.chaMod = chaMod;
 
-    this.damage = Math.max(6, Math.round(cfg.baseDamage + chaMod * 3));
+    this.damage = Math.max(6, Math.round((cfg.baseDamage + chaMod * 3) * dmgMult));
     this.healHp = cfg.healHp > 0 ? Math.max(4, cfg.healHp + Math.max(0, chaMod) * 2) : 0;
     this.manaRestore = cfg.manaRestore > 0 ? cfg.manaRestore + Math.max(0, chaMod) : 0;
     this.statusFxId = cfg.statusFxId;

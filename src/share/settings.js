@@ -1,5 +1,8 @@
 // Persistent Hero Profile & Game Settings store (localStorage with safe fallback for Node/private browsing).
 
+import { DEFAULT_CLASS_COSMETICS, normalizeCosmetics } from "../engine/cosmetics.js";
+import { STARTER_RELICS, STARTER_UNLOCKED_RELICS, normalizeHeroRelics, normalizeUnlockedRelics } from "../game/relics.js";
+
 export const STORAGE_KEY = "chromaforge_state_v2";
 
 export const TRANSITION_STYLES = [
@@ -34,6 +37,9 @@ export function createDefaultHeroProfile() {
     weapon: "sword",
     twoHanded: false,
     familiarId: "wisp",
+    cosmetics: { ...DEFAULT_CLASS_COSMETICS.spellblade },
+    relics: { ...STARTER_RELICS },
+    unlockedRelics: [...STARTER_UNLOCKED_RELICS],
     level: 1,
     bonusPoints: 6,
     stats: { str: 12, dex: 12, int: 13, wis: 10, con: 12, cha: 10 },
@@ -51,14 +57,21 @@ export function loadAppState() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw);
+    const baseHero = createDefaultHeroProfile();
+    const rawHero = parsed.heroProfile ?? {};
+    const classId = rawHero.classId ?? baseHero.classId;
+    const unlockedRelics = normalizeUnlockedRelics(rawHero.unlockedRelics ?? baseHero.unlockedRelics);
     return {
       settings: { ...DEFAULT_SETTINGS, ...(parsed.settings ?? {}) },
       heroProfile: {
-        ...createDefaultHeroProfile(),
-        ...(parsed.heroProfile ?? {}),
+        ...baseHero,
+        ...rawHero,
+        cosmetics: normalizeCosmetics(rawHero.cosmetics, classId),
+        unlockedRelics,
+        relics: normalizeHeroRelics(rawHero.relics, unlockedRelics),
         stats: {
-          ...createDefaultHeroProfile().stats,
-          ...(parsed.heroProfile?.stats ?? {}),
+          ...baseHero.stats,
+          ...(rawHero.stats ?? {}),
         },
       },
     };

@@ -26,15 +26,21 @@ test.describe("ChromaForge End-to-End Verification", () => {
     await page.getByTestId("btn-settings-done").click();
     await expect(page.getByTestId("settings-modal")).toBeHidden();
 
-    // 3. Navigate to Character Creator (with PixelFX transition) & customize Hero
+    // 3. Navigate to Character Creator (with PixelFX transition), verify 10 classes, cosmetics & 3-slot relics
     await page.getByTestId("menu-character").click();
     await expect(page.getByTestId("character-canvas")).toBeVisible({ timeout: 5000 });
     await expect(page.getByTestId("now-playing-badge")).toContainText("Hall of Archetypes");
+    expect(await page.locator("#class-cards-grid .class-card").count()).toBe(10);
     await page.getByTestId("inp-hero-name").fill("Vexia");
-    await page.getByTestId("class-card-frost_reaper").click();
+    await page.getByTestId("class-card-chronomancer").click();
+    await expect(page.getByTestId("char-ultimate-desc")).toContainText("Temporal Fracture");
+    await page.getByTestId("sel-hero-headgear").selectOption("dragon_crest");
+    await page.getByTestId("sel-hero-backgear").selectOption("wings");
+    await page.getByTestId("sel-hero-aura").selectOption("flame");
+    await page.getByTestId("sel-relic-sigil").selectOption("ember_fang");
     await page.getByTestId("sel-hero-familiar").selectOption("flying_skull");
     await page.getByTestId("btn-inc-int").click();
-    await expect(page.getByTestId("stat-val-int")).toHaveText("14");
+    await expect(page.getByTestId("stat-val-int")).toHaveText("16");
     await page.getByTestId("btn-test-d20").click();
 
     // 4. Navigate to Alchemical Move Forge, customize, Audit & Export Aseprite ZIP
@@ -92,13 +98,15 @@ test.describe("ChromaForge End-to-End Verification", () => {
     await expect(page.getByTestId("now-playing-badge")).toContainText("Cinder Skirmish");
     await expect(page.getByTestId("enemy-hud-name")).toHaveText("Ember Sentinel");
 
-    // Verify Zero-Scroll Desktop Arena (1280x720) — canvas, Move 1, and Guard fit cleanly above 720px!
+    // Verify Zero-Scroll Desktop Arena (1280x720) — canvas, Move 1, Guard, and Overdrive fit cleanly above 720px!
     const arenaBox = await page.getByTestId("arena-canvas").boundingBox();
     const move0Box = await page.getByTestId("cast-move-0").boundingBox();
     const guardBox = await page.getByTestId("btn-hero-guard").boundingBox();
+    const odBox = await page.getByTestId("btn-cast-overdrive").boundingBox();
     expect(arenaBox.y + arenaBox.height).toBeLessThanOrEqual(720);
     expect(move0Box.y + move0Box.height).toBeLessThanOrEqual(720);
     expect(guardBox.y + guardBox.height).toBeLessThanOrEqual(720);
+    expect(odBox.y + odBox.height).toBeLessThanOrEqual(720);
 
     // Toggle Combat Pacing & Pause
     await page.getByTestId("btn-combat-pacing").click();
@@ -144,6 +152,15 @@ test.describe("ChromaForge End-to-End Verification", () => {
     const postHp = Number(postHpText.split("/")[0].trim());
     expect(postHp).toBeLessThan(initialHp);
     await expect(page.getByTestId("arena-dice-readout")).toContainText("d20:");
+
+    // Charge Chroma Overdrive to 100% & trigger Class Ultimate finisher if enemy still stands
+    if (!(await page.locator("#reward-modal").isVisible())) {
+      await page.evaluate(() => window.__CHROMAFORGE__.getEncounter().addOverdrive(100));
+      await page.waitForTimeout(120);
+      await expect(page.getByTestId("hero-od-text")).toContainText("OVERDRIVE MAX");
+      await page.getByTestId("btn-cast-overdrive").click();
+      await page.waitForTimeout(1300);
+    }
 
     // If a lucky Nat 20 + Counter-Interrupt defeated Ember Sentinel in one hit, claim reward & campfire
     if (await page.locator("#reward-modal").isVisible()) {

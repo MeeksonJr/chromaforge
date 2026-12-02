@@ -45,13 +45,22 @@ export function decodeMoveToken(token) {
   throw new Error("Invalid ChromaForge move token");
 }
 
-export function encodeBuildToken(grimoireMoves, heroName = "ChromaMancer") {
-  return encodeGrimoire({
+export function encodeBuildToken(grimoireMoves, heroName = "ChromaMancer", heroMeta = null) {
+  const payload = {
     v: 1,
     kind: "grimoire",
     heroName,
     moves: grimoireMoves.map((m) => normalizeRecipe(m)),
-  });
+  };
+  if (heroMeta) {
+    payload.heroMeta = {
+      classId: heroMeta.classId,
+      tint: heroMeta.tint,
+      cosmetics: heroMeta.cosmetics,
+      relics: heroMeta.relics,
+    };
+  }
+  return encodeGrimoire(payload);
 }
 
 export function decodeBuildToken(token) {
@@ -60,6 +69,7 @@ export function decodeBuildToken(token) {
     return {
       heroName: data.heroName ?? "Ghost Duelist",
       moves: data.moves.map((m) => normalizeRecipe(m)),
+      heroMeta: data.heroMeta ?? null,
     };
   }
   throw new Error("Invalid ChromaForge grimoire token");

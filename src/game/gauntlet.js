@@ -3,6 +3,7 @@
 import * as ROT from "rot-js";
 import { ROLES, PAL_NAMES } from "../engine/catalog.js";
 import { normalizeRecipe } from "../engine/recipe.js";
+import { RELIC_LIST } from "./relics.js";
 
 export const GAUNTLET_FLOORS = [
   {
@@ -17,6 +18,7 @@ export const GAUNTLET_FLOORS = [
       tint: "#d95b2b",
       weapon: "sword",
       twoHanded: false,
+      cosmetics: { headgear: "plume", backgear: "cape", aura: "flame" },
       critters: [{ id: "critters/wisp", x: 276, y: 146, flip: true }],
       moves: [
         normalizeRecipe({
@@ -58,6 +60,7 @@ export const GAUNTLET_FLOORS = [
       tint: "#58b4ec",
       weapon: "scythe",
       twoHanded: true,
+      cosmetics: { headgear: "frost_crown", backgear: "tattered_cloak", aura: "frost" },
       critters: [{ id: "critters/ghost", x: 288, y: 148, flip: true }],
       moves: [
         normalizeRecipe({
@@ -99,6 +102,7 @@ export const GAUNTLET_FLOORS = [
       tint: "#ffd23c",
       weapon: "dagger",
       twoHanded: false,
+      cosmetics: { headgear: "goggles", backgear: "chrono_wheel", aura: "volt" },
       critters: [
         { id: "critters/flying-skull", x: 274, y: 138, flip: true },
         { id: "critters/eyeball", x: 302, y: 160, flip: true },
@@ -133,6 +137,7 @@ export const GAUNTLET_FLOORS = [
         tint: "#4ce8d8",
         weapon: "sword",
         twoHanded: false,
+        cosmetics: { headgear: "chrono_visor", backgear: "chrono_wheel", aura: "volt" },
         weather: "weather/storm",
         transitionFx: "transitions/glitch-wipe",
         summonFx: "spawn/summon-rise",
@@ -167,6 +172,7 @@ export const GAUNTLET_FLOORS = [
       tint: "#6cb82a",
       weapon: "hammer",
       twoHanded: true,
+      cosmetics: { headgear: "stag_antlers", backgear: "spore_mantle", aura: "none" },
       critters: [{ id: "critters/slime", x: 286, y: 198, flip: true }],
       startingHazard: { id: "toxic_puddle", x: 268, owner: "enemy" },
       moves: [
@@ -189,6 +195,7 @@ export const GAUNTLET_FLOORS = [
         tint: "#a8e04a",
         weapon: "hammer",
         twoHanded: true,
+        cosmetics: { headgear: "alchemist_mask", backgear: "spore_mantle", aura: "void" },
         weather: "weather/rain",
         transitionFx: "transitions/glitch-wipe",
         summonFx: "spawn/summon-rise",
@@ -224,6 +231,7 @@ export const GAUNTLET_FLOORS = [
       tint: "#9a48ec",
       weapon: "greatsword",
       twoHanded: true,
+      cosmetics: { headgear: "warlock_horns", backgear: "tattered_cloak", aura: "void" },
       critters: [
         { id: "critters/flying-skull", x: 268, y: 132, flip: true },
         { id: "critters/wisp", x: 306, y: 148, flip: true },
@@ -259,6 +267,7 @@ export const GAUNTLET_FLOORS = [
         tint: "#f53cd1",
         weapon: "scythe",
         twoHanded: true,
+        cosmetics: { headgear: "dragon_crest", backgear: "wings", aura: "void" },
         weather: "weather/storm",
         transitionFx: "transitions/glitch-wipe",
         summonFx: "spawn/summon-rise",
@@ -391,24 +400,33 @@ export class GauntletRun {
   }
 
   /**
-   * Generates 3 weighted rune/palette reward choices using ROT.RNG.getWeightedValue / uniform.
+   * Generates 4 weighted rune, relic & palette reward choices using ROT.RNG.
    */
-  rollRewards() {
+  rollRewards(unlockedRelics = []) {
     const lockedCharges = ROLES.charge.filter((id) => !this.unlockedRunes.has(id));
     const lockedDeliveries = ROLES.delivery.filter((id) => !this.unlockedRunes.has(id));
     const lockedImpacts = ROLES.impact.filter((id) => !this.unlockedRunes.has(id));
     const lockedPals = PAL_NAMES.filter((p) => !this.unlockedPalettes.has(p));
+    const ownedRelicSet = new Set(unlockedRelics ?? []);
+    const lockedRelics = RELIC_LIST.filter((r) => !ownedRelicSet.has(r.id));
 
     const pickOne = (arr, fallback) => {
       if (!arr.length) return fallback[Math.floor(ROT.RNG.getUniform() * fallback.length)];
       return arr[Math.floor(ROT.RNG.getUniform() * arr.length)];
     };
 
+    const fourthChoice = lockedRelics.length
+      ? (() => {
+          const rel = pickOne(lockedRelics, RELIC_LIST);
+          return { kind: "relic", id: rel.id, slot: rel.slot, label: `Mythic Relic · ${rel.name}`, desc: rel.desc };
+        })()
+      : { kind: "palette", id: pickOne(lockedPals, PAL_NAMES), label: "Alchemical Palette" };
+
     return [
       { kind: "rune", role: "charge", id: pickOne(lockedCharges, ROLES.charge), label: "Charge Rune" },
       { kind: "rune", role: "delivery", id: pickOne(lockedDeliveries, ROLES.delivery), label: "Delivery Rune" },
       { kind: "rune", role: "impact", id: pickOne(lockedImpacts, ROLES.impact), label: "Impact Rune" },
-      { kind: "palette", id: pickOne(lockedPals, PAL_NAMES), label: "Alchemical Palette" },
+      fourthChoice,
     ];
   }
 

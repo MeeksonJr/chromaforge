@@ -8,12 +8,14 @@ import {
   backdrop,
   posed,
   READY,
+  skeleton,
 } from "../../vendor/pixelfx/src/core/index.js";
 import { hex, mix, luma } from "../../vendor/pixelfx/src/core/color.js";
 import { getEffect } from "./catalog.js";
 import { CombatantRig, STAGE_W, STAGE_H, FLOOR_Y } from "./combatant.js";
 import { blitWeatherLayer } from "./stage.js";
 import { DiceRollerOverlay } from "./dice-overlay.js";
+import { drawCosmeticsBack, drawCosmeticsFront, normalizeCosmetics } from "./cosmetics.js";
 
 /**
  * Merges a stone ground strip from `ground` backdrop below floorY onto `sky` backdrop above floorY
@@ -62,6 +64,7 @@ export class TitleStage {
       tint: heroProfile?.tint ?? "#4ce8d8",
       weapon: heroProfile?.weapon ?? "sword",
       twoHanded: !!heroProfile?.twoHanded,
+      cosmetics: normalizeCosmetics(heroProfile?.cosmetics, heroProfile?.classId ?? "spellblade"),
     });
     this.clock = 0;
   }
@@ -72,6 +75,7 @@ export class TitleStage {
     this.hero.tint = heroProfile.tint ? hex(heroProfile.tint) : null;
     this.hero.weapon = heroProfile.weapon ?? "sword";
     this.hero.twoHanded = !!heroProfile.twoHanded;
+    this.hero.setCosmetics(heroProfile.cosmetics, heroProfile.classId ?? "spellblade");
   }
 
   step(dt) {
@@ -114,6 +118,7 @@ export class CharacterPreviewStage {
     this.tintHex = heroProfile?.tint ?? "#4ce8d8";
     this.weapon = heroProfile?.weapon ?? "sword";
     this.twoHanded = !!heroProfile?.twoHanded;
+    this.cosmetics = normalizeCosmetics(heroProfile?.cosmetics, heroProfile?.classId ?? "spellblade");
 
     this.spin = false;
     this.yaw = 0;
@@ -126,6 +131,7 @@ export class CharacterPreviewStage {
     this.tintHex = heroProfile.tint ?? "#4ce8d8";
     this.weapon = heroProfile.weapon ?? "sword";
     this.twoHanded = !!heroProfile.twoHanded;
+    this.cosmetics = normalizeCosmetics(heroProfile.cosmetics, heroProfile.classId ?? "spellblade");
   }
 
   triggerFlourish() {
@@ -181,6 +187,7 @@ export class CharacterPreviewStage {
     }
 
     const r = posed(pose);
+    const skel = skeleton(pose);
     const bx = 110;
     const by = this.floorY;
     const tintCol = hex(this.tintHex);
@@ -195,6 +202,16 @@ export class CharacterPreviewStage {
       }
     }
 
+    drawCosmeticsBack(this.frame, skel.joints, {
+      bx,
+      by,
+      flip: false,
+      tintCol,
+      clock: this.clock,
+      vx: 0,
+      cosmetics: this.cosmetics,
+    });
+
     for (let i = 0; i < r.n; i++) {
       const px = bx + r.xs[i];
       const py = by + r.ys[i];
@@ -205,6 +222,16 @@ export class CharacterPreviewStage {
       }
       this.frame.color[py * this.w + px] = col;
     }
+
+    drawCosmeticsFront(this.frame, skel.joints, {
+      bx,
+      by,
+      flip: false,
+      tintCol,
+      clock: this.clock,
+      vx: 0,
+      cosmetics: this.cosmetics,
+    });
 
     if (this.runeFx) this.runeFx.draw(this.frame, "front");
     this.dice.draw(this.frame);

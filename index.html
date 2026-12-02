@@ -95,7 +95,7 @@
           </button>
           <button id="menu-character" class="btn btn-ghost menu-btn" data-testid="menu-character">
             <strong>🛡 Character Creator &amp; Sheet</strong>
-            <small>5 Classes · STR/DEX/INT/WIS/CON/CHA · Armor &amp; Weapon</small>
+            <small>10 Classes · Silhouette Cosmetics · 3-Slot Relics</small>
           </button>
           <button id="menu-forge" class="btn btn-ghost menu-btn" data-testid="menu-forge">
             <strong>◆ Alchemical Move Forge</strong>
@@ -137,12 +137,13 @@
             <div class="stage-card-title"><span>Derived D&amp;D Combat Stats</span></div>
             <div id="char-derived-grid" class="stats-grid" data-testid="char-derived-grid"></div>
             <p id="char-passive-desc" class="muted char-passive"></p>
+            <p id="char-ultimate-desc" class="muted char-ultimate" data-testid="char-ultimate-desc"></p>
           </div>
         </div>
 
         <div class="char-builder-col">
           <div class="stage-card">
-            <div class="stage-card-title"><span>Identity &amp; Loadout</span></div>
+            <div class="stage-card-title"><span>Identity, Silhouette &amp; Loadout</span></div>
             <div class="field-row">
               <div class="field-group">
                 <label for="inp-hero-name">Hero Name</label>
@@ -151,6 +152,20 @@
               <div class="field-group">
                 <label for="sel-hero-weapon">Signature Weapon</label>
                 <select id="sel-hero-weapon" data-testid="sel-hero-weapon"></select>
+              </div>
+            </div>
+            <div class="cosmetics-row">
+              <div class="field-group">
+                <label for="sel-hero-headgear">Headgear</label>
+                <select id="sel-hero-headgear" data-testid="sel-hero-headgear"></select>
+              </div>
+              <div class="field-group">
+                <label for="sel-hero-backgear">Backgear / Cloak</label>
+                <select id="sel-hero-backgear" data-testid="sel-hero-backgear"></select>
+              </div>
+              <div class="field-group">
+                <label for="sel-hero-aura">Blade / Hand Aura</label>
+                <select id="sel-hero-aura" data-testid="sel-hero-aura"></select>
               </div>
             </div>
             <div class="field-group">
@@ -165,7 +180,29 @@
           </div>
 
           <div class="stage-card">
-            <div class="stage-card-title"><span>Choose Class Archetype</span></div>
+            <div class="stage-card-title">
+              <span>Mythic Relics (3-Slot Loadout)</span>
+              <button id="btn-forge-relic" class="btn btn-mini btn-accent" data-testid="btn-forge-relic">Forge Relic (35g)</button>
+            </div>
+            <div class="cosmetics-row">
+              <div class="field-group">
+                <label for="sel-relic-sigil">Weapon Sigil</label>
+                <select id="sel-relic-sigil" data-testid="sel-relic-sigil"></select>
+              </div>
+              <div class="field-group">
+                <label for="sel-relic-cloak">Mythic Cloak</label>
+                <select id="sel-relic-cloak" data-testid="sel-relic-cloak"></select>
+              </div>
+              <div class="field-group">
+                <label for="sel-relic-talisman">Arcane Talisman</label>
+                <select id="sel-relic-talisman" data-testid="sel-relic-talisman"></select>
+              </div>
+            </div>
+            <small id="char-relic-summary" class="muted"></small>
+          </div>
+
+          <div class="stage-card">
+            <div class="stage-card-title"><span>Choose Class Archetype (10 Classes)</span></div>
             <div id="class-cards-grid" class="class-cards-grid" data-testid="class-cards-grid"></div>
           </div>
 
@@ -411,8 +448,13 @@
             <div id="hero-hp-track" class="bar-track" role="progressbar" aria-label="Hero HP" aria-valuemin="0" aria-valuemax="252" aria-valuenow="252">
               <div id="hero-hp-bar" class="bar-fill hp" style="width:100%"></div><span id="hero-hp-text">252 / 252</span>
             </div>
-            <div id="hero-mp-track" class="bar-track small" role="progressbar" aria-label="Hero Mana" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
-              <div id="hero-mp-bar" class="bar-fill mp" style="width:100%"></div><span id="hero-mp-text">100 / 100 MP</span>
+            <div class="hero-subbars">
+              <div id="hero-mp-track" class="bar-track small" role="progressbar" aria-label="Hero Mana" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100">
+                <div id="hero-mp-bar" class="bar-fill mp" style="width:100%"></div><span id="hero-mp-text">100 / 100 MP</span>
+              </div>
+              <div id="hero-od-track" class="bar-track small" role="progressbar" aria-label="Chroma Overdrive" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <div id="hero-od-bar" class="bar-fill od" style="width:0%"></div><span id="hero-od-text" data-testid="hero-od-text">OD 0%</span>
+              </div>
             </div>
             <div id="hero-class-tag" class="status-tag">Lv.1 Spellblade · Gold: 30</div>
           </div>
@@ -462,10 +504,16 @@
 
         <div class="arena-controls">
           <div id="arena-move-cards" class="move-cards" data-testid="arena-move-cards" role="group" aria-label="Forged Grimoire moves"></div>
-          <button id="btn-hero-guard" class="btn btn-guard" data-testid="btn-hero-guard">
-            <strong>Aegis Guard [Space]</strong>
-            <small>-65% DMG · +28 Mana</small>
-          </button>
+          <div class="arena-action-pair">
+            <button id="btn-hero-guard" class="btn btn-guard" data-testid="btn-hero-guard">
+              <strong>Aegis Guard [Space]</strong>
+              <small>-65% DMG · +28 MP</small>
+            </button>
+            <button id="btn-cast-overdrive" class="btn btn-overdrive" data-testid="btn-cast-overdrive" disabled>
+              <strong>Overdrive [R]</strong>
+              <small id="btn-overdrive-sub">Charge 0%</small>
+            </button>
+          </div>
         </div>
 
         <div class="deck-bar" aria-label="Metamagic Spell Deck">

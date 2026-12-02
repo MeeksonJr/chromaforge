@@ -33,6 +33,21 @@ import { loadAppState, saveAppState, resetAppState, TRANSITION_STYLES } from "./
 import { TransitionController } from "./engine/transitions.js";
 import { TitleStage, CharacterPreviewStage } from "./engine/title-stage.js";
 import {
+  HEADGEAR_LIST,
+  BACKGEAR_LIST,
+  AURA_LIST,
+  DEFAULT_CLASS_COSMETICS,
+  normalizeCosmetics,
+} from "./engine/cosmetics.js";
+import {
+  RELIC_CATALOG,
+  RELIC_LIST,
+  RELIC_SLOTS,
+  getRelicsBySlot,
+  normalizeHeroRelics,
+  normalizeUnlockedRelics,
+} from "./game/relics.js";
+import {
   HERO_CLASSES,
   HERO_CLASS_LIST,
   ARMOR_TINTS,
@@ -772,23 +787,31 @@ function startEncounter(ghostDuel = null) {
           $("reward-modal").classList.remove("hidden");
           return;
         }
-        const rewards = gauntlet.rollRewards();
+        const rewards = gauntlet.rollRewards(heroProfile.unlockedRelics);
         $("reward-title").textContent = `Floor ${floorData.floor} Cleared!`;
-        $("reward-desc").textContent = "Choose 1 Rune or Palette to unlock for your Move Forge:";
+        $("reward-desc").textContent = "Choose 1 Rune, Mythic Relic, or Palette to unlock:";
         $("btn-next-floor").textContent = gauntlet.floorIndex < gauntlet.totalFloors - 1 ? "Continue to Campfire →" : "Complete Gauntlet! (New Run)";
         $("btn-next-floor").classList.add("hidden");
         const choicesEl = $("reward-choices");
         choicesEl.innerHTML = rewards
           .map(
             (rw, idx) =>
-              `<button class="btn btn-ghost" data-reward-idx="${idx}"><strong>${rw.label}</strong><br><small>${rw.id}</small></button>`
+              `<button class="btn btn-ghost" data-reward-idx="${idx}"><strong>${rw.label}</strong><br><small>${rw.desc ?? rw.id}</small></button>`
           )
           .join("");
         choicesEl.querySelectorAll("button").forEach((b) => {
           b.addEventListener("click", () => {
             const picked = rewards[Number(b.dataset.rewardIdx)];
             gauntlet.claimReward(picked);
-            choicesEl.innerHTML = `<div class="telemetry">Unlocked: ${picked.id}!</div>`;
+            if (picked.kind === "relic" && RELIC_CATALOG[picked.id]) {
+              const nextUnlocked = normalizeUnlockedRelics([...(heroProfile.unlockedRelics ?? []), picked.id]);
+              heroProfile.unlockedRelics = nextUnlocked;
+              heroProfile.relics = normalizeHeroRelics({ ...(heroProfile.relics ?? {}), [picked.slot]: picked.id }, nextUnlocked);
+              persistState();
+              refreshHeroUI();
+              trackChronicle("relic_unlock", { count: nextUnlocked.length });
+            }
+            choicesEl.innerHTML = `<div class="telemetry">Unlocked &amp; Equipped: ${picked.kind === "relic" ? RELIC_CATALOG[picked.id]?.name : picked.id}!</div>`;
             $("btn-next-floor").classList.remove("hidden");
           });
         });
@@ -891,8 +914,13 @@ function updateArenaHUD() {
   $("hero-mp-track")?.setAttribute("aria-valuemax", String(hero.maxMana));
   $("hero-mp-track")?.setAttribute("aria-valuenow", String(Math.floor(hero.mana)));
 
-  const clsName = HERO_CLASSES[heroProfile.classId]?.name ?? "Spellblade";
-  $("hero-class-tag").textContent = `Lv.${heroProfile.level} ${clsName} · Gold: ${heroProfile.gold ?? 0}`;
+  const odPct = Math.max(0, Math.min(100, Math.floor(encounter.overdrive ?? 0)));
+  if ($("hero-od-bar")) $("hero-od-bar").style.width = `${odPct}%`;
+  if ($("hero-od-text")) $("hero-od-text").textContent = odPct >= 100 ? "OVERDRIVE MAX!" : `OD ${odPct}%`;
+  $("hero-od-track")?.setAttribute("aria-valuenow", String(odPct));
+
+  const cls = HERO_CLASSES[heroProfile.classId] ?? HERO_CLASSES.spellblade;
+  $("hero-class-tag").textContent = `Lv.${heroProfile.level} ${cls.name} · Gold: ${heroProfile.gold ?? 0}`;
 
   $("hero-state-badge").textContent = hero.state.toUpperCase();
   $("hero-state-badge").className = `state-pill ${hero.state}`;
@@ -964,14 +992,23 @@ function updateArenaHUD() {
     btn.disabled = !card || !encounter.canHeroAct() || !!metamagicDeck.activeCard || hero.mana < card.cost;
   });
   $("btn-hero-guard").disabled = !encounter.canHeroAct();
+  const odBtn = $("btn-cast-overdrive");
+  if (odBtn) {
+    const ready = odPct >= 100;
+    odBtn.disabled = !encounter.canHeroAct() || !ready;
+    odBtn.classList.toggle("ready", ready);
+    const sub = $("btn-overdrive-sub");
+    if (sub) sub.textContent = ready ? cls.ultimateName : `Charge ${odPct}%`;
+  }
   $("btn-redraw-hand").disabled = !encounter.canHeroAct();
   $("btn-open-booster").disabled = (heroProfile.gold ?? 0) < 25;
 
   const famCfg = FAMILIAR_CATALOG[encounter.getPreferredFamiliarId()] ?? FAMILIAR_CATALOG.wisp;
+  const famCost = encounter.getPreferredFamiliarCost(famCfg.id);
   const sumBtn = $("btn-summon-familiar");
   if (sumBtn) {
-    sumBtn.textContent = `Summon ${famCfg.name} (${famCfg.mpCost} MP)`;
-    sumBtn.disabled = !encounter.canHeroAct() || hero.mana < famCfg.mpCost;
+    sumBtn.textContent = `Summon ${famCfg.name} (${famCost} MP)`;
+    sumBtn.disabled = !encounter.canHeroAct() || hero.mana < famCost;
   }
   const famBadge = $("familiar-badge");
   if (famBadge) {
@@ -996,6 +1033,7 @@ function updateArenaHUD() {
 
 function bindArenaEvents() {
   $("btn-hero-guard").addEventListener("click", () => encounter?.triggerHeroGuard());
+  $("btn-cast-overdrive")?.addEventListener("click", () => encounter?.castOverdrive());
   $("btn-summon-familiar").addEventListener("click", () => encounter?.summonFamiliar());
   $("btn-deploy-hazard").addEventListener("click", () => encounter?.deployHazard());
   $("btn-arena-pause")?.addEventListener("click", () => encounter?.togglePaused());
@@ -1109,6 +1147,8 @@ function bindArenaEvents() {
       encounter?.summonFamiliar();
     } else if (e.key === "h" || e.key === "H") {
       encounter?.deployHazard();
+    } else if (e.key === "r" || e.key === "R" || e.key === "5") {
+      encounter?.castOverdrive();
     } else if (e.key === "p" || e.key === "P") {
       encounter?.togglePaused();
     }
@@ -1215,6 +1255,10 @@ function loadCodexPreview() {
 
 // ==================== CHARACTER CREATOR, TITLE SCREEN & SETTINGS ====================
 function refreshHeroUI() {
+  heroProfile.cosmetics = normalizeCosmetics(heroProfile.cosmetics, heroProfile.classId);
+  heroProfile.unlockedRelics = normalizeUnlockedRelics(heroProfile.unlockedRelics);
+  heroProfile.relics = normalizeHeroRelics(heroProfile.relics, heroProfile.unlockedRelics);
+
   titleStage.syncHero(heroProfile);
   charPreviewStage.syncHero(heroProfile);
 
@@ -1226,6 +1270,33 @@ function refreshHeroUI() {
 
   $("inp-hero-name").value = heroProfile.name;
   $("sel-hero-weapon").value = heroProfile.weapon;
+  if ($("sel-hero-headgear")) $("sel-hero-headgear").value = heroProfile.cosmetics.headgear;
+  if ($("sel-hero-backgear")) $("sel-hero-backgear").value = heroProfile.cosmetics.backgear;
+  if ($("sel-hero-aura")) $("sel-hero-aura").value = heroProfile.cosmetics.aura;
+
+  const unlockedSet = new Set(heroProfile.unlockedRelics);
+  for (const slot of RELIC_SLOTS) {
+    const sel = $(`sel-relic-${slot}`);
+    if (!sel) continue;
+    sel.innerHTML = getRelicsBySlot(slot)
+      .map((r) => {
+        const owned = unlockedSet.has(r.id);
+        return `<option value="${r.id}" ${owned ? "" : "disabled"}>${r.name}${owned ? "" : " (Locked)"}</option>`;
+      })
+      .join("");
+    sel.value = heroProfile.relics[slot];
+  }
+  const lockedCount = RELIC_LIST.filter((r) => !unlockedSet.has(r.id)).length;
+  const forgeBtn = $("btn-forge-relic");
+  if (forgeBtn) {
+    forgeBtn.disabled = lockedCount === 0 || (heroProfile.gold ?? 0) < 35;
+    forgeBtn.textContent = lockedCount === 0 ? "All Relics Owned" : `Forge Relic (${heroProfile.unlockedRelics.length}/12 · 35g)`;
+  }
+  const relSummary = $("char-relic-summary");
+  if (relSummary) {
+    relSummary.textContent = RELIC_SLOTS.map((s) => `${RELIC_CATALOG[heroProfile.relics[s]]?.name}: ${RELIC_CATALOG[heroProfile.relics[s]]?.desc}`).join(" | ");
+  }
+
   const famId = heroProfile.familiarId ?? CLASS_DEFAULT_FAMILIAR[heroProfile.classId] ?? "wisp";
   if ($("sel-hero-familiar")) $("sel-hero-familiar").value = famId;
   if ($("char-familiar-desc")) $("char-familiar-desc").textContent = (FAMILIAR_CATALOG[famId] ?? FAMILIAR_CATALOG.wisp).desc;
@@ -1242,6 +1313,9 @@ function refreshHeroUI() {
     .map(([k, v]) => `<div class="stat-item"><span>${k}</span><strong>${v}</strong></div>`)
     .join("");
   $("char-passive-desc").textContent = cls.passive;
+  if ($("char-ultimate-desc")) {
+    $("char-ultimate-desc").textContent = `Overdrive [${cls.ultimateName}]: ${cls.ultimateDesc}`;
+  }
 
   document.querySelectorAll(".tint-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.tint === heroProfile.tint);
@@ -1294,6 +1368,60 @@ function refreshHeroUI() {
 
 function initCharacterAndTitle() {
   $("sel-hero-weapon").innerHTML = WEAPONS.map((w) => `<option value="${w}">${w === "none" ? "Barehanded" : w}</option>`).join("");
+  if ($("sel-hero-headgear")) {
+    $("sel-hero-headgear").innerHTML = HEADGEAR_LIST.map((h) => `<option value="${h.id}">${h.name}</option>`).join("");
+    $("sel-hero-headgear").addEventListener("change", (e) => {
+      heroProfile.cosmetics = normalizeCosmetics({ ...(heroProfile.cosmetics ?? {}), headgear: e.target.value }, heroProfile.classId);
+      persistState();
+      refreshHeroUI();
+    });
+  }
+  if ($("sel-hero-backgear")) {
+    $("sel-hero-backgear").innerHTML = BACKGEAR_LIST.map((b) => `<option value="${b.id}">${b.name}</option>`).join("");
+    $("sel-hero-backgear").addEventListener("change", (e) => {
+      heroProfile.cosmetics = normalizeCosmetics({ ...(heroProfile.cosmetics ?? {}), backgear: e.target.value }, heroProfile.classId);
+      persistState();
+      refreshHeroUI();
+    });
+  }
+  if ($("sel-hero-aura")) {
+    $("sel-hero-aura").innerHTML = AURA_LIST.map((a) => `<option value="${a.id}">${a.name}</option>`).join("");
+    $("sel-hero-aura").addEventListener("change", (e) => {
+      heroProfile.cosmetics = normalizeCosmetics({ ...(heroProfile.cosmetics ?? {}), aura: e.target.value }, heroProfile.classId);
+      persistState();
+      refreshHeroUI();
+    });
+  }
+
+  for (const slot of RELIC_SLOTS) {
+    $(`sel-relic-${slot}`)?.addEventListener("change", (e) => {
+      heroProfile.relics = normalizeHeroRelics({ ...(heroProfile.relics ?? {}), [slot]: e.target.value }, heroProfile.unlockedRelics);
+      persistState();
+      refreshHeroUI();
+    });
+  }
+  $("btn-forge-relic")?.addEventListener("click", () => {
+    const owned = new Set(normalizeUnlockedRelics(heroProfile.unlockedRelics));
+    const pool = RELIC_LIST.filter((r) => !owned.has(r.id));
+    if (!pool.length) {
+      showToast("All 12 Mythic Relics are already unlocked!");
+      return;
+    }
+    if ((heroProfile.gold ?? 0) < 35) {
+      showToast("Need 35 Gold to forge a random Mythic Relic!");
+      return;
+    }
+    const picked = pool[Math.floor(Math.random() * pool.length)];
+    heroProfile.gold -= 35;
+    heroProfile.unlockedRelics = [...owned, picked.id];
+    heroProfile.relics = normalizeHeroRelics({ ...(heroProfile.relics ?? {}), [picked.slot]: picked.id }, heroProfile.unlockedRelics);
+    persistState();
+    refreshHeroUI();
+    trackChronicle("relic_unlock", { count: heroProfile.unlockedRelics.length });
+    audio.playFoley("booster_open");
+    showToast(`Forged & Equipped Relic: ${picked.name}!`);
+  });
+
   $("sel-hero-familiar").innerHTML = FAMILIAR_LIST.map(
     (f) => `<option value="${f.id}">${f.name} (${f.mpCost} MP)</option>`
   ).join("");
@@ -1331,6 +1459,7 @@ function initCharacterAndTitle() {
       heroProfile.weapon = cls.weapon;
       heroProfile.twoHanded = cls.twoHanded;
       heroProfile.familiarId = CLASS_DEFAULT_FAMILIAR[cls.id] ?? "wisp";
+      heroProfile.cosmetics = { ...(DEFAULT_CLASS_COSMETICS[cls.id] ?? cls.cosmetics) };
       heroProfile.stats = { ...cls.stats };
       heroProfile.bonusPoints = 6;
       persistState();
@@ -1964,7 +2093,12 @@ $("btn-audio-toggle").addEventListener("click", () => {
 });
 
 $("btn-share-build").addEventListener("click", async () => {
-  const token = encodeBuildToken(grimoire, heroProfile.name || "ChromaMancer");
+  const token = encodeBuildToken(grimoire, heroProfile.name || "ChromaMancer", {
+    classId: heroProfile.classId,
+    tint: heroProfile.tint,
+    cosmetics: heroProfile.cosmetics,
+    relics: heroProfile.relics,
+  });
   const url = `${window.location.origin}${window.location.pathname}#grimoire=${token}`;
   window.history.replaceState(null, "", `#grimoire=${token}`);
   try {

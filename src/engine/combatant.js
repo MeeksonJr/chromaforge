@@ -2,17 +2,30 @@
 // Renders pixelfx's 3D IK skeleton with custom armor tints, hit-flash, spring knockback, and status effects.
 
 import { posed, STAND, SKINS } from "../../vendor/pixelfx/src/core/act.js";
-import { poseAt, READY } from "../../vendor/pixelfx/src/core/index.js";
+import { poseAt, READY, skeleton } from "../../vendor/pixelfx/src/core/index.js";
 import { hex, mix, luma } from "../../vendor/pixelfx/src/core/color.js";
 import { createFx } from "../../vendor/pixelfx/src/core/fx.js";
 import { getEffect } from "./catalog.js";
+import { drawCosmeticsBack, drawCosmeticsFront, normalizeCosmetics } from "./cosmetics.js";
 
 export const STAGE_W = 356;
 export const STAGE_H = 244;
 export const FLOOR_Y = 198;
 
 export class CombatantRig {
-  constructor({ id, name, x, flip = false, tint = null, weapon = "sword", twoHanded = false, maxHp = 220, maxMana = 100 } = {}) {
+  constructor({
+    id,
+    name,
+    x,
+    flip = false,
+    tint = null,
+    weapon = "sword",
+    twoHanded = false,
+    cosmetics = null,
+    overdriveReady = false,
+    maxHp = 220,
+    maxMana = 100,
+  } = {}) {
     this.id = id ?? "fighter";
     this.name = name ?? "Fighter";
     this.baseX = x ?? 72;
@@ -20,6 +33,8 @@ export class CombatantRig {
     this.tint = tint ? hex(tint) : null;
     this.weapon = weapon;
     this.twoHanded = twoHanded;
+    this.cosmetics = cosmetics ? normalizeCosmetics(cosmetics) : null;
+    this.overdriveReady = !!overdriveReady;
 
     this.maxHp = maxHp;
     this.hp = maxHp;
@@ -65,6 +80,10 @@ export class CombatantRig {
 
   setTint(hexStr) {
     this.tint = hexStr ? hex(hexStr) : null;
+  }
+
+  setCosmetics(cosmetics, classId = "spellblade") {
+    this.cosmetics = cosmetics ? normalizeCosmetics(cosmetics, classId) : null;
   }
 
   setStatus(statusFxId, dur = 4.0) {
@@ -171,6 +190,20 @@ export class CombatantRig {
 
     const r = posed(q);
     const skinEntry = this.flashT > 0 ? SKINS.flash : this.skin && SKINS[this.skin] ? SKINS[this.skin] : null;
+    const skel = this.cosmetics || this.overdriveReady ? skeleton(q) : null;
+    if (skel?.joints) {
+      drawCosmeticsBack(frame, skel.joints, {
+        bx,
+        by,
+        flip: this.flip,
+        tintCol: this.tint,
+        clock: this.clock,
+        vx: this.knockVx,
+        cosmetics: this.cosmetics,
+        skinEntry,
+      });
+    }
+
     for (let i = 0; i < r.n; i++) {
       const px = this.flip ? bx - r.xs[i] - 1 : bx + r.xs[i];
       const py = by + r.ys[i];
@@ -184,6 +217,20 @@ export class CombatantRig {
         col = mix(col, skinEntry[0], skinEntry[1]);
       }
       frame.color[py * W + px] = col;
+    }
+
+    if (skel?.joints) {
+      drawCosmeticsFront(frame, skel.joints, {
+        bx,
+        by,
+        flip: this.flip,
+        tintCol: this.tint,
+        clock: this.clock,
+        vx: this.knockVx,
+        cosmetics: this.cosmetics,
+        overdriveReady: this.overdriveReady,
+        skinEntry,
+      });
     }
 
     if (this.statusFx) {

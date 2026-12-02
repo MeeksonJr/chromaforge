@@ -43,6 +43,7 @@ export class DmRoomPreviewStage {
       this.hero.setTint(heroProfile.tint ?? "#4ce8d8");
       this.hero.weapon = heroProfile.weapon ?? "sword";
       this.hero.twoHanded = !!heroProfile.twoHanded;
+      this.hero.setCosmetics(heroProfile.cosmetics, heroProfile.classId ?? "spellblade");
     }
 
     this.stage.setBackdrop(room.backdrop ?? "ground");
@@ -53,6 +54,11 @@ export class DmRoomPreviewStage {
     this.enemy.setTint(room.enemyTint ?? "#ff5a50");
     this.enemy.weapon = room.enemyWeapon ?? "sword";
     this.enemy.twoHanded = TWO_HANDED_WEAPONS.has(this.enemy.weapon);
+    this.enemy.setCosmetics(
+      room.phase2Enabled
+        ? { headgear: "warlock_horns", backgear: "wings", aura: "void" }
+        : { headgear: "plume", backgear: "cape", aura: "flame" }
+    );
 
     if (room.startingHazard && room.startingHazard !== "none") {
       this.hazards = [new FloorHazard({ id: room.startingHazard, x: 268, y: FLOOR_Y, owner: "enemy", seed: 47 })];

@@ -19,10 +19,10 @@ This document captures the 4-part ChromaForge 3.0 evolution designed after revie
 
 ---
 
-## Overhaul 2 — Distinct Character Silhouettes, 5 New Classes, Relics & Chroma Overdrive *(Planned)*
-- **Procedural Pixel Cosmetics on `CombatantRig`:** Class-unique headgear (knight plume, horned warlock hood, frost crown, artificer goggles, paladin halo), physics-trailed capes/wings, and elemental blade aura trails.
-- **10 Playable Classes:** Add *Chronomancer*, *Blood Alchemist*, *Blight Druid*, *Astral Monk*, and *Cinder Dragoon* for a balanced 2×5 grid.
-- **3-Slot Relic Loadout & Chroma Overdrive Limit Break:** Equip *Weapon Sigil*, *Cloak*, and *Talisman* relics, and unleash 100% Overdrive class finishers.
+## Overhaul 2 — Distinct Character Silhouettes, 10 Playable Classes, Relics & Chroma Overdrive *(Implemented)*
+- **Procedural Pixel Cosmetics on `CombatantRig` (`src/engine/cosmetics.js`):** Class-unique headgear (11 styles: knight plume, frost crown, artificer goggles, void horns, solar halo, chrono astrolabe, crimson beak, elder antlers, astral circlet, wyvern crest), physics-trailed capes/shrouds/wings/chrono-wheel/spore-mantle, and orbital elemental hand auras + 100% Overdrive shimmer.
+- **10 Playable Classes (`src/game/rpg-system.js`):** Added *Chronomancer*, *Blood Alchemist*, *Blight Druid*, *Astral Monk*, and *Cinder Dragoon* for a balanced 2×5 desktop grid, each with a custom Class Ultimate recipe & CombatEncounter passive/rider.
+- **3-Slot Mythic Relic Loadout & Chroma Overdrive Limit Break (`src/game/relics.js`, `src/game/combat-loop.js`):** Equip *Weapon Sigil*, *Mythic Cloak*, and *Arcane Talisman* relics (12 total, unlockable via Floor Rewards & Forge), charge the 0–100% Overdrive gauge, and unleash `castOverdrive()` (`[R]`).
 
 ---
 
